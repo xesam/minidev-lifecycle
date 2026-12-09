@@ -1,30 +1,27 @@
 # 微信示例
 
-本示例默认使用显式生命周期接线：
+演示 `@mini-dev/lifecycle` 在微信原生小程序中的两种接线方式。API 与概念说明见 [`packages/lifecycle/README.md`](../../packages/lifecycle/README.md)。
 
-- 页面在 `onShow` / `onHide` 中调用 `lifecycle.onPageShow(this, extra)` / `lifecycle.onPageHide(this)`，`extra` 为可选的业务附加信息（示例用 `{name}`）。
-- 应用在 `onHide` 中调用 `lifecycle.onAppHide()`。
-- 导航直接调用 `wx.navigateTo` / `wx.navigateBack`，无需额外通知本库。
-- `reLaunch` 前调用 `lifecycle.reset()` 开启新会话；不调用时历史照常保留。
+## 1. 运行
 
-## Hook 接线
+1. 在仓库根目录执行 `pnpm install` 与 `pnpm build`。
+2. 在本目录执行 `npm install`（依赖 `@mini-dev/lifecycle` 通过 `file:` 引用本地库包）。
+3. 用微信开发者工具打开本目录，执行「工具 → 构建 npm」。库包修改后需重新构建 npm。
 
-库包导出 `createPageLifecycleHook(lifecycle, {getExtra})` 与 `createAppLifecycleHook(lifecycle)`，由宿主装配到 `@mini-dev/hook`：
+## 2. 显式接线（默认）
 
-```js
-const MiniHook = require('@mini-dev/hook');
-const {createPageLifecycleHook, createAppLifecycleHook} = require('@mini-dev/lifecycle');
+| 文件 | 接线内容 |
+|---|---|
+| `lifecycle.js` | 创建共享的 `Lifecycle` 实例（`maxHistory: 5`） |
+| `app.js` | App `onHide` 调用 `lifecycle.onAppHide()` |
+| `pages/index/index.js` | `onShow` / `onHide` 接线；「重新开始会话」按钮在 `wx.reLaunch` 前调用 `lifecycle.reset()` |
+| `pages/detail/index.js` | `onShow` / `onHide` 接线；返回按钮直接调用 `wx.navigateBack()` |
 
-MiniHook._App.use(createAppLifecycleHook(lifecycle)).mount('App');
-MiniHook._Page.use(createPageLifecycleHook(lifecycle, {
-    getExtra(page) {
-        return page.lifecycleExtra;
-    }
-})).mount('Page');
-```
+页面通过 Page 选项中的 `lifecycleExtra: {name}` 提供 `extra`。首页展示当前显示原因、来源页面与历史访问记录。
 
-`app/hook-setup.js` 即上述装配。它必须在 `App()` 调用之前执行：取消 `app.js` 顶部的注释即可启用。启用后应删除页面与 App 中的显式接线调用，否则同一次生命周期会被记录两次。
+## 3. Hook 装配（可选）
 
-## 运行
+`app/hook-setup.js` 通过 `@mini-dev/hook` 装配 `createAppLifecycleHook` 与 `createPageLifecycleHook`，并 mount 到全局 `App` / `Page`。启用方式：
 
-先在仓库根目录运行 `pnpm install` 与 `pnpm build`，再在微信开发者工具中打开本目录。依赖 `@mini-dev/lifecycle` 使用本地 `file:` 包；如未自动构建 npm，请在开发者工具执行“工具 → 构建 npm”。
+1. 取消 `app.js` 顶部 `require('./app/hook-setup')(lifecycle);` 的注释（必须在 `App()` 调用之前执行）。
+2. 删除 `app.js` 与各页面中的显式接线调用，否则同一次生命周期会被记录两次。

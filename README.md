@@ -1,5 +1,23 @@
-# @mini-dev/lifecycle
+# minidev-lifecycle
 
-`@mini-dev/lifecycle` 是面向原生小程序的生命周期增强库，帮助业务区分页面新进入、返回和应用恢复，并读取有界的历史访问事件。核心能力可独立使用；`@mini-dev/hook` 是可选的接线方式。
+面向原生小程序的页面生命周期增强工具。核心库 `@mini-dev/lifecycle` 识别页面显示原因（新来到页面、回到页面、应用恢复），并维护有界的历史访问事件。
 
-项目背景、概念定义、已确认场景、工程结构、待评审实现选择与开发约束统一维护于 [`AGENTS.md`](./AGENTS.md)。示例项目见 [`examples/wechat-sample`](./examples/wechat-sample)，库包位于 [`packages/lifecycle`](./packages/lifecycle)。
+## 1. 目录结构
+
+| 路径 | 说明 | 文档 |
+|---|---|---|
+| `packages/lifecycle` | `@mini-dev/lifecycle` 库包 | [README](./packages/lifecycle/README.md) · [AGENTS.md](./packages/lifecycle/AGENTS.md) |
+| `examples/wechat-sample` | 微信原生小程序示例，演示显式接线与 `@mini-dev/hook` 装配 | [README](./examples/wechat-sample/README.md) |
+
+## 2. 开发命令
+
+本仓库使用 pnpm workspace，在仓库根目录执行：
+
+```bash
+pnpm install
+pnpm build       # 构建 @mini-dev/lifecycle（dist/cjs + dist/esm）
+pnpm test        # 构建后运行 jest
+pnpm typecheck   # tsc --noEmit
+```
+
+示例项目的运行方式见 [examples/wechat-sample/README.md](./examples/wechat-sample/README.md)。
