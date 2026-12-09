@@ -1,31 +1,39 @@
-import { ConnectOptions, createPageConnector, Lifecycle } from './lifecycle';
-import { PageInfo } from './types';
+import {Lifecycle} from './lifecycle';
+import {PageExtra} from './types';
 
-export interface HookPageLifecycleOptions extends ConnectOptions {
-    getPageInfo?: (pageThis: unknown) => PageInfo | undefined;
+export interface PageLifecycleHookOptions {
+    /** 从页面实例提取 extra；未提供时接线不传 extra。 */
+    getExtra?: (page: unknown) => PageExtra | undefined;
 }
 
-type LifecycleLike = Lifecycle | {core: Lifecycle};
-
-/** Return an @mini-dev/hook-compatible Page decoration. */
-export function createPageLifecycleHook(source: LifecycleLike, options: HookPageLifecycleOptions = {}) {
-    const lifecycle = source instanceof Lifecycle ? source : source.core;
-    const connector = createPageConnector(lifecycle, {
-        resolvePageInfo: options.resolvePageInfo || options.getPageInfo,
-        resolveReason: options.resolveReason
-    });
+/** 返回可由宿主通过 `_Page.use(...)` 装配到 @mini-dev/hook 的 Page decoration。 */
+export function createPageLifecycleHook(lifecycle: Lifecycle, options: PageLifecycleHookOptions = {}) {
+    const getExtra = (page: unknown) => options.getExtra?.(page);
     return {
         onShow() {
             return {
-                before() {
-                    connector.onPageShow(this);
+                before(this: unknown) {
+                    lifecycle.onPageShow(this, getExtra(this));
                 }
             };
         },
         onHide() {
             return {
+                before(this: unknown) {
+                    lifecycle.onPageHide(this, getExtra(this));
+                }
+            };
+        }
+    };
+}
+
+/** 返回可由宿主通过 `_App.use(...)` 装配到 @mini-dev/hook 的 App decoration。 */
+export function createAppLifecycleHook(lifecycle: Lifecycle) {
+    return {
+        onHide() {
+            return {
                 before() {
-                    connector.onPageHide(this);
+                    lifecycle.onAppHide();
                 }
             };
         }

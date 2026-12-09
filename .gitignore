@@ -1,3 +1,6 @@
 node_modules/
 packages/*/dist/
 miniprogram_npm/
+.*
+!.gitignore
+*.private.*

@@ -1,12 +1,15 @@
 const MiniHook = require('@mini-dev/hook');
-const {createPageLifecycleHook} = require('@mini-dev/lifecycle');
+const {createPageLifecycleHook, createAppLifecycleHook} = require('@mini-dev/lifecycle');
 
+/**
+ * 宿主自行装配 Hook：把 lifecycle 的 decoration 注册到 @mini-dev/hook，并 mount 到全局 App / Page。
+ * 启用后页面与 App 无需再显式调用 onPageShow / onPageHide / onAppHide，否则会重复记录。
+ */
 module.exports = function installLifecycleHook(lifecycle) {
-    // 宿主自行注册 decoration；需要全局生效时由宿主主动 mount Hook Page。
-    const pageConstructor = MiniHook._Page.use(createPageLifecycleHook(lifecycle, {
-        getPageInfo(page) {
-            return {pid: page.__lifecyclePid, route: page.route, name: page.__lifecycleName};
+    MiniHook._App.use(createAppLifecycleHook(lifecycle)).mount('App');
+    MiniHook._Page.use(createPageLifecycleHook(lifecycle, {
+        getExtra(page) {
+            return page.lifecycleExtra;
         }
-    }));
-    return pageConstructor;
+    })).mount('Page');
 };

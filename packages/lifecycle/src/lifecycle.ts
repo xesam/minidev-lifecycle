@@ -2,47 +2,48 @@ import {
     DisplayReason,
     LifecycleOptions,
     LifecycleSnapshot,
-    NavigationKind,
     PageDisplayEvent,
-    PageInfo,
-    PageInfoResolver
+    PageExtra,
+    PageId,
+    PageInfo
 } from './types';
 
 declare const console: {warn?: (message: string) => void} | undefined;
 
+/** 页面实例的内部记录；以页面对象为键存放在 WeakMap 中，不阻止页面对象回收。 */
+interface PageRecord {
+    pid: PageId;
+    route?: string;
+    extra?: PageExtra;
+    hidden: boolean;
+}
+
 function clonePageInfo(info: PageInfo): PageInfo {
     return {
         pid: info.pid,
-        ...(info.route !== undefined ? { route: info.route } : {}),
-        ...(info.name !== undefined ? { name: info.name } : {})
+        ...(info.route !== undefined ? {route: info.route} : {}),
+        ...(info.extra !== undefined ? {extra: {...info.extra}} : {})
     };
 }
 
-function isValidPageInfo(value: unknown): value is PageInfo {
-    if (!value || typeof value !== 'object') return false;
-    const info = value as Partial<PageInfo>;
-    const validPid = typeof info.pid === 'string'
-        ? info.pid.length > 0
-        : typeof info.pid === 'number' && Number.isFinite(info.pid);
-    const validRoute = info.route === undefined || (typeof info.route === 'string' && info.route.length > 0);
-    const validName = info.name === undefined || (typeof info.name === 'string' && info.name.length > 0);
-    return validPid && validRoute && validName && Boolean(info.route || info.name);
+function isObjectLike(value: unknown): value is object {
+    return (typeof value === 'object' || typeof value === 'function') && value !== null;
 }
 
 export class Lifecycle {
     private readonly maxHistory: number;
     private readonly now: () => number;
     private readonly warn: (message: string) => void;
+    private readonly records = new WeakMap<object, PageRecord>();
+    private nextPid = 0;
     private sequence = 0;
     private sessionId = 1;
     private history: PageDisplayEvent[] = [];
     private current?: PageDisplayEvent;
-    private previous?: PageInfo;
-    private hiddenSinceLastShow = false;
-    private active = true;
-    private resumePending = false;
-    private knownPids = new Set<string | number>();
-    private pendingNavigation?: { kind: NavigationKind; from?: PageInfo; to?: PageInfo };
+    /** 本会话中显示过的页面实例；独立于历史上限，用于区分新来到与回到。 */
+    private seenPids = new Set<PageId>();
+    /** 上次页面显示之后是否发生过 App onHide。 */
+    private appHidden = false;
 
     constructor(options: LifecycleOptions = {}) {
         const maxHistory = options.maxHistory === undefined ? 20 : options.maxHistory;
@@ -56,123 +57,92 @@ export class Lifecycle {
         });
     }
 
-    warnMissingInfo(): void {
-        this.warn('[@mini-dev/lifecycle] 忽略页面接线：pid 必须提供，且 route / name 至少提供一个。');
-    }
-
-    /** Record that a page became visible. */
-    show(pageInfo: PageInfo, reason?: DisplayReason): PageDisplayEvent | undefined {
-        if (!isValidPageInfo(pageInfo)) {
-            this.warnMissingInfo();
+    /** 页面 onShow 接线：记录页面显示事件并返回该事件；页面实例无效时忽略并返回 undefined。 */
+    onPageShow(page: unknown, extra?: PageExtra): PageDisplayEvent | undefined {
+        if (!isObjectLike(page)) {
+            this.warnInvalidPage('onPageShow');
             return undefined;
         }
 
-        const page = clonePageInfo(pageInfo);
-        const pending = this.pendingNavigation;
-        let resolvedReason: DisplayReason = reason || 'unknown';
+        let record = this.records.get(page);
+        const previous = this.current?.page;
+        let reason: DisplayReason;
         let from: PageInfo | undefined;
-        const navigationMatches = !pending?.to || pending.to.pid === page.pid;
 
-        if (!reason) {
-            if (!this.active || this.resumePending) {
-                resolvedReason = 'resume';
-            } else if (pending && navigationMatches) {
-                resolvedReason = pending.kind === 'navigateBack' ||
-                    (pending.kind === 'switchTab' && this.knownPids.has(page.pid)) ? 'return' : 'enter';
-                from = pending.from;
-            } else if (pending && !navigationMatches) {
-                resolvedReason = 'unknown';
-            } else if (!this.knownPids.has(page.pid)) {
-                resolvedReason = 'enter';
-                from = undefined;
-                if (this.hiddenSinceLastShow) from = this.current?.page || this.previous;
-            } else if (this.hiddenSinceLastShow) {
-                resolvedReason = 'return';
-                from = this.previous || this.current?.page;
-            } else {
-                resolvedReason = 'unknown';
-            }
-        } else if (pending) {
-            from = pending.from;
+        if (!record) {
+            // 首次见到的页面实例：新来到页面。App 后台期间出现的新页面（如外部入口）不推测来源。
+            record = this.createRecord(page);
+            reason = 'enter';
+            from = this.appHidden ? undefined : previous;
+        } else if (!this.seenPids.has(record.pid)) {
+            // reset() 之前创建的页面实例在新会话中再次显示，无法可靠判断原因。
+            reason = 'unknown';
+        } else if (this.appHidden && previous?.pid === record.pid) {
+            reason = 'resume';
+        } else if (!record.hidden) {
+            // 同一页面实例未经 onHide 再次 onShow，不推测原因。
+            reason = 'unknown';
+        } else {
+            reason = 'return';
+            from = this.appHidden || previous?.pid === record.pid ? undefined : previous;
         }
-        if (!from && resolvedReason !== 'resume' && pending?.kind !== 'reLaunch' &&
-            (!pending || navigationMatches) && this.hiddenSinceLastShow) {
-            from = this.current?.page || this.previous;
-        }
-        if (pending && navigationMatches && resolvedReason !== 'resume') {
-            from = pending.from || (pending.kind !== 'reLaunch' ? this.current?.page || this.previous : undefined);
-        }
-        this.pendingNavigation = undefined;
-        this.active = true;
-        this.resumePending = false;
+
+        if (extra !== undefined) record.extra = {...extra};
+        record.hidden = false;
+        this.seenPids.add(record.pid);
+        this.appHidden = false;
 
         const event: PageDisplayEvent = {
             sequence: ++this.sequence,
             timestamp: this.now(),
-            page,
-            reason: resolvedReason,
-            ...(from ? { from: clonePageInfo(from) } : {})
+            page: clonePageInfo(record),
+            reason,
+            ...(from ? {from: clonePageInfo(from)} : {})
         };
         this.current = event;
-        this.hiddenSinceLastShow = false;
-        this.knownPids.add(page.pid);
-        if (resolvedReason === 'enter' || resolvedReason === 'return') {
+        if (reason === 'enter' || reason === 'return') {
             this.history.push(event);
             if (this.history.length > this.maxHistory) {
                 this.history.splice(0, this.history.length - this.maxHistory);
             }
         }
-        this.previous = page;
-        return event;
+        return this.cloneEvent(event);
     }
 
-    /** Record that a page became hidden. */
-    hide(pageInfo?: PageInfo): void {
-        if (pageInfo && isValidPageInfo(pageInfo)) this.previous = clonePageInfo(pageInfo);
-        else if (this.current) this.previous = clonePageInfo(this.current.page);
-        this.hiddenSinceLastShow = true;
-    }
-
-    /** Mark the application background/foreground state. */
-    appHide(): void {
-        this.active = false;
-        this.resumePending = false;
-    }
-
-    appShow(): void {
-        if (!this.active) this.resumePending = true;
-    }
-
-    /** Supply a one-shot navigation hint so the next page show can be classified. */
-    navigate(kind: NavigationKind, from?: PageInfo, to?: PageInfo): void {
-        if (kind === 'reLaunch') {
-            this.startSession();
+    /** 页面 onHide 接线。 */
+    onPageHide(page: unknown, extra?: PageExtra): void {
+        if (!isObjectLike(page)) {
+            this.warnInvalidPage('onPageHide');
+            return;
         }
-        this.pendingNavigation = {
-            kind,
-            ...(kind !== 'reLaunch' && from && isValidPageInfo(from) ? { from: clonePageInfo(from) } : {}),
-            ...(to && isValidPageInfo(to) ? { to: clonePageInfo(to) } : {})
-        };
+        const record = this.records.get(page);
+        if (!record) return;
+        if (extra !== undefined) record.extra = {...extra};
+        record.hidden = true;
     }
 
-    /** Start a new session and clear the previous session's history. */
-    startSession(): void {
+    /** App onHide 接线：标记小程序进入后台，用于识别应用恢复。 */
+    onAppHide(): void {
+        this.appHidden = true;
+    }
+
+    /**
+     * 重置为新会话：清空历史访问事件与当前事件。
+     * reLaunch 不会触发 App.onLaunch，需由宿主在 reLaunch 前调用；未调用时历史照常保留。
+     */
+    reset(): void {
         this.sessionId += 1;
         this.history = [];
         this.current = undefined;
-        this.previous = undefined;
-        this.hiddenSinceLastShow = false;
-        this.knownPids.clear();
-        this.pendingNavigation = undefined;
-        this.active = true;
-        this.resumePending = false;
+        this.seenPids.clear();
+        this.appHidden = false;
     }
 
     snapshot(): LifecycleSnapshot {
         return {
             sessionId: this.sessionId,
-            ...(this.current ? { current: this.cloneEvent(this.current) } : {}),
-            history: this.history.map((event) => this.cloneEvent(event))
+            ...(this.current ? {current: this.cloneEvent(this.current)} : {}),
+            history: this.getHistory()
         };
     }
 
@@ -184,69 +154,30 @@ export class Lifecycle {
         return this.history.map((event) => this.cloneEvent(event));
     }
 
+    private createRecord(page: object): PageRecord {
+        const route = (page as {route?: unknown}).route;
+        const record: PageRecord = {
+            pid: ++this.nextPid,
+            ...(typeof route === 'string' && route.length > 0 ? {route} : {}),
+            hidden: false
+        };
+        this.records.set(page, record);
+        return record;
+    }
+
+    private warnInvalidPage(method: string): void {
+        this.warn(`[@mini-dev/lifecycle] ${method} 忽略本次接线：页面实例必须是对象。`);
+    }
+
     private cloneEvent(event: PageDisplayEvent): PageDisplayEvent {
         return {
             ...event,
             page: clonePageInfo(event.page),
-            ...(event.from ? { from: clonePageInfo(event.from) } : {})
+            ...(event.from ? {from: clonePageInfo(event.from)} : {})
         };
     }
 }
 
-export function createLifecycle(options?: LifecycleOptions) {
-    const lifecycle = new Lifecycle(options);
-    const api = createLifecycleApi(lifecycle, {resolvePageInfo: options?.resolvePageInfo});
-    return {
-        ...api,
-        core: lifecycle
-    };
-}
-
-export interface ConnectOptions {
-    resolvePageInfo?: PageInfoResolver;
-    resolveReason?: (pageThis: unknown) => DisplayReason | undefined;
-}
-
-export function createPageConnector(lifecycle: Lifecycle, options: ConnectOptions = {}) {
-    const resolveInfo = (pageThis: unknown, explicit?: PageInfo): PageInfo | undefined => {
-        const candidate = explicit || options.resolvePageInfo?.call(pageThis, pageThis);
-        if (!isValidPageInfo(candidate)) {
-            lifecycle.warnMissingInfo();
-            return undefined;
-        }
-        return candidate;
-    };
-    return {
-        onPageShow(pageThis: unknown, info?: PageInfo, reason?: DisplayReason) {
-            const page = resolveInfo(pageThis, info);
-            if (!page) return undefined;
-            return lifecycle.show(page, reason || options.resolveReason?.(pageThis));
-        },
-        onPageHide(pageThis: unknown, info?: PageInfo) {
-            const page = resolveInfo(pageThis, info);
-            lifecycle.hide(page);
-        },
-        onAppShow() { lifecycle.appShow(); },
-        onAppHide() { lifecycle.appHide(); },
-        startSession() { lifecycle.startSession(); }
-    };
-}
-
-export function createLifecycleApi(lifecycle: Lifecycle, options: ConnectOptions = {}) {
-    const connector = createPageConnector(lifecycle, options);
-    return {
-        onPageShow(pageThis: unknown, info?: PageInfo, reason?: DisplayReason) {
-            return connector.onPageShow(pageThis, info, reason);
-        },
-        onPageHide(pageThis: unknown, info?: PageInfo) {
-            return connector.onPageHide(pageThis, info);
-        },
-        onAppShow() { lifecycle.appShow(); },
-        onAppHide() { lifecycle.appHide(); },
-        navigate(kind: NavigationKind, from?: PageInfo, to?: PageInfo) { lifecycle.navigate(kind, from, to); },
-        startSession() { lifecycle.startSession(); },
-        getCurrent() { return lifecycle.getCurrent(); },
-        getHistory() { return lifecycle.getHistory(); },
-        snapshot() { return lifecycle.snapshot(); }
-    };
+export function createLifecycle(options?: LifecycleOptions): Lifecycle {
+    return new Lifecycle(options);
 }

@@ -1,31 +1,29 @@
 const lifecycle = require('../../lifecycle');
 
 Page({
-    onLoad() {
-        this.__lifecyclePid = lifecycle.nextPid('pages/index/index');
-        this.__lifecycleName = 'home';
-    },
+    lifecycleExtra: {name: 'home'},
     onShow() {
-        lifecycle.onPageShow(this);
+        lifecycle.onPageShow(this, this.lifecycleExtra);
         this.refreshLifecycle();
     },
     onHide() {
         lifecycle.onPageHide(this);
     },
     openDetail() {
-        const targetPid = lifecycle.nextPid('pages/detail/index');
-        lifecycle.navigate('navigateTo', {pid: this.__lifecyclePid, route: this.route, name: this.__lifecycleName}, {pid: targetPid, route: 'pages/detail/index', name: 'detail'});
-        wx.navigateTo({url: `/pages/detail/index?lifecyclePid=${encodeURIComponent(targetPid)}&lifecycleName=detail`});
+        wx.navigateTo({url: '/pages/detail/index'});
     },
     relaunch() {
-        lifecycle.startSession();
+        // reLaunch 不会触发 App.onLaunch，需显式 reset() 开启新会话；不调用时历史照常保留。
+        lifecycle.reset();
         wx.reLaunch({url: '/pages/index/index'});
     },
     refreshLifecycle() {
         const snapshot = lifecycle.snapshot();
+        const label = (info) => (info.extra && info.extra.name) || info.route;
         this.setData({
             current: snapshot.current || {},
-            historyText: snapshot.history.map((event) => `${event.page.name || event.page.route}:${event.reason}`).join(' → ')
+            currentFrom: snapshot.current && snapshot.current.from ? label(snapshot.current.from) : '无',
+            historyText: snapshot.history.map((event) => `${label(event.page)}#${event.page.pid}:${event.reason}`).join(' → ')
         });
     }
 });

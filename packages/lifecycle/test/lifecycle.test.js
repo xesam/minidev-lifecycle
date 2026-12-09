@@ -1,156 +1,294 @@
-const { createLifecycle, createPageConnector, createPageLifecycleHook } = require('../dist/cjs');
+const { createLifecycle, Lifecycle, createPageLifecycleHook, createAppLifecycleHook } = require('../dist/cjs');
 
-function page(pid, route, name) {
-    return {pid, route, ...(name ? {name} : {})};
+/** 模拟页面实例：只需要页面对象本身，route 由库从实例上读取。 */
+function page(route) {
+    return {route};
+}
+
+function reasons(lifecycle) {
+    return lifecycle.getHistory().map((event) => `${event.page.route}:${event.reason}`);
 }
 
 describe('Lifecycle', () => {
-    test('records enter and return with page snapshots', () => {
+    test('navigateTo 后新页面为 enter，来源为前一页面', () => {
         const lifecycle = createLifecycle();
-        lifecycle.core.show(page('a1', 'pages/a/index', 'feed'), 'enter');
-        lifecycle.core.show(page('b1', 'pages/b/index'), 'enter');
-        lifecycle.core.hide(page('b1', 'pages/b/index'));
-        lifecycle.core.show(page('a1', 'pages/a/index', 'feed'), 'return');
+        const a = page('pages/a');
+        const b = page('pages/b');
 
-        const {current, history} = lifecycle.snapshot();
-        expect(current.reason).toBe('return');
-        expect(current.from.pid).toBe('b1');
-        expect(history.map((event) => event.page.pid)).toEqual(['a1', 'b1', 'a1']);
-        expect(history[2].page.name).toBe('feed');
-    });
+        expect(lifecycle.onPageShow(a).reason).toBe('enter');
+        lifecycle.onPageHide(a);
+        const event = lifecycle.onPageShow(b);
 
-    test('keeps history bounded and excludes resume', () => {
-        const lifecycle = createLifecycle({maxHistory: 2});
-        lifecycle.core.show(page('a', 'a'), 'enter');
-        lifecycle.core.show(page('b', 'b'), 'enter');
-        lifecycle.core.show(page('a', 'a'), 'return');
-        lifecycle.core.show(page('a', 'a'), 'resume');
-
-        expect(lifecycle.getHistory().map((event) => event.page.pid)).toEqual(['b', 'a']);
-        expect(lifecycle.getCurrent().reason).toBe('resume');
-    });
-
-    test('new session clears history and known page ids', () => {
-        const lifecycle = createLifecycle();
-        lifecycle.core.show(page(1, 'pages/a'), 'enter');
-        lifecycle.startSession();
-        const event = lifecycle.core.show(page(2, 'pages/b'));
         expect(event.reason).toBe('enter');
-        expect(event.from).toBeUndefined();
-        expect(lifecycle.getHistory()).toHaveLength(1);
+        expect(event.from.route).toBe('pages/a');
+        expect(event.page.pid).not.toBe(event.from.pid);
     });
 
-    test('N=0 keeps current event but no history', () => {
-        const lifecycle = createLifecycle({maxHistory: 0});
-        lifecycle.core.show(page(1, 'pages/a'), 'enter');
-        expect(lifecycle.getCurrent()).toBeDefined();
-        expect(lifecycle.getHistory()).toEqual([]);
-    });
-
-    test('requires pid and either route or name; warns and ignores invalid data', () => {
-        const warnings = [];
-        const lifecycle = createLifecycle({warn: (message) => warnings.push(message)});
-        const connector = createPageConnector(lifecycle.core);
-        expect(connector.onPageShow({}, {route: 'pages/a'})).toBeUndefined();
-        expect(connector.onPageShow({}, {pid: 'a'})).toBeUndefined();
-        expect(connector.onPageShow({}, {pid: Number.NaN, route: 'pages/a'})).toBeUndefined();
-        expect(connector.onPageShow({}, {pid: 'b', route: 'pages/b', name: 42})).toBeUndefined();
-        expect(warnings).toHaveLength(4);
-        expect(lifecycle.getCurrent()).toBeUndefined();
-    });
-
-    test('resolves info from page object and does not retain it', () => {
+    test('navigateBack 回到既有实例为 return，pid 保持不变（不需要 onUnload）', () => {
         const lifecycle = createLifecycle();
-        const connector = createPageConnector(lifecycle.core, {
-            resolvePageInfo: (instance) => ({pid: instance.pid, route: instance.route})
-        });
-        const instance = {pid: 'a', route: 'pages/a'};
-        connector.onPageShow(instance, undefined, 'enter');
-        instance.route = 'changed';
-        expect(lifecycle.getCurrent().page.route).toBe('pages/a');
+        const a = page('pages/a');
+        const b = page('pages/b');
+
+        const first = lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        // navigateBack：b 触发 onUnload（本库不接入），a 再次 onShow
+        const back = lifecycle.onPageShow(a);
+
+        expect(back.reason).toBe('return');
+        expect(back.page.pid).toBe(first.page.pid);
+        expect(back.from.route).toBe('pages/b');
     });
 
-    test('history entries are snapshots and navigation hints carry source', () => {
+    test('多级 navigateBack 的来源为返回前显示的页面', () => {
         const lifecycle = createLifecycle();
-        const source = page('a', 'pages/a', 'old-name');
-        lifecycle.core.show(source, 'enter');
-        source.name = 'mutated';
-        lifecycle.navigate('navigateTo', page('a', 'pages/a', 'old-name'), page('b', 'pages/b'));
-        const event = lifecycle.core.show(page('b', 'pages/b'), 'enter');
-        expect(event.from.name).toBe('old-name');
-        expect(lifecycle.getHistory()[0].page.name).toBe('old-name');
-    });
-
-    test('app restore is independent from page navigation return', () => {
-        const lifecycle = createLifecycle();
-        lifecycle.core.show(page('a', 'a'), 'enter');
-        lifecycle.core.appHide();
-        lifecycle.core.appShow();
-        expect(lifecycle.core.show(page('a', 'a')).reason).toBe('resume');
-        lifecycle.core.show(page('b', 'b'), 'enter');
-        lifecycle.core.hide(page('b', 'b'));
-        lifecycle.navigate('navigateBack', page('b', 'b'), page('a', 'a'));
-        expect(lifecycle.core.show(page('a', 'a')).reason).toBe('return');
-    });
-
-    test('infers first visit and return from explicit page hide/show wiring without navigation interception', () => {
-        const lifecycle = createLifecycle({resolvePageInfo: (instance) => instance.info});
-        const a = {info: page('a', 'pages/a')};
-        const b = {info: page('b', 'pages/b')};
-
+        const [a, b, c] = [page('pages/a'), page('pages/b'), page('pages/c')];
         lifecycle.onPageShow(a);
         lifecycle.onPageHide(a);
         lifecycle.onPageShow(b);
-        expect(lifecycle.getCurrent().reason).toBe('enter');
-        expect(lifecycle.getCurrent().from.pid).toBe('a');
         lifecycle.onPageHide(b);
-        lifecycle.onPageShow(a);
-        expect(lifecycle.getCurrent().reason).toBe('return');
-        expect(lifecycle.getCurrent().from.pid).toBe('b');
+        lifecycle.onPageShow(c);
+
+        const back = lifecycle.onPageShow(a);
+        expect(back.reason).toBe('return');
+        expect(back.from.route).toBe('pages/c');
     });
 
-    test('records redirect and tab navigation while keeping history separate from stack reachability', () => {
-        const lifecycle = createLifecycle({maxHistory: 10});
-        const a = page('a', 'pages/a', 'home');
-        const b = page('b', 'pages/b', 'redirect-target');
-        const tab = page('tab', 'pages/tab', 'tab-home');
-
-        lifecycle.core.show(a, 'enter');
-        lifecycle.core.hide(a);
-        lifecycle.navigate('redirectTo', a, b);
-        lifecycle.core.show(b);
-        expect(lifecycle.getCurrent().reason).toBe('enter');
-        expect(lifecycle.getCurrent().from.pid).toBe('a');
-        expect(lifecycle.getHistory().map((event) => event.page.pid)).toEqual(['a', 'b']);
-
-        lifecycle.core.hide(b);
-        lifecycle.navigate('switchTab', b, tab);
-        expect(lifecycle.core.show(tab).reason).toBe('enter');
-        lifecycle.core.hide(tab);
-        lifecycle.navigate('switchTab', tab, a);
-        expect(lifecycle.core.show(a).reason).toBe('return');
-        expect(lifecycle.getCurrent().from.pid).toBe('tab');
-    });
-
-    test('does not guess when navigation hint does not match the displayed page', () => {
+    test('同一路由的不同实例分别识别为 enter', () => {
         const lifecycle = createLifecycle();
-        lifecycle.core.show(page('a', 'pages/a'), 'enter');
-        lifecycle.core.hide(page('a', 'pages/a'));
-        lifecycle.navigate('navigateTo', page('a', 'pages/a'), page('expected', 'pages/expected'));
-        lifecycle.core.show(page('actual', 'pages/actual'));
+        const a = page('pages/a');
+        const d1 = page('pages/detail');
+        const d2 = page('pages/detail');
 
-        expect(lifecycle.getCurrent().reason).toBe('unknown');
-        expect(lifecycle.getCurrent().from).toBeUndefined();
-        expect(lifecycle.getHistory().map((event) => event.page.pid)).toEqual(['a']);
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        const first = lifecycle.onPageShow(d1);
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        const second = lifecycle.onPageShow(d2);
+
+        expect(second.reason).toBe('enter');
+        expect(second.page.pid).not.toBe(first.page.pid);
     });
 
-    test('creates @mini-dev/hook-compatible lifecycle decoration', () => {
+    test('redirectTo 目标为 enter，被替换页面的历史事件保留', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const b = page('pages/b');
+        lifecycle.onPageShow(a);
+        // redirectTo：a 触发 onUnload（本库不接入），b 新建并显示
+        const event = lifecycle.onPageShow(b);
+
+        expect(event.reason).toBe('enter');
+        expect(event.from.route).toBe('pages/a');
+        expect(reasons(lifecycle)).toEqual(['pages/a:enter', 'pages/b:enter']);
+    });
+
+    test('switchTab：首次切换为 enter，切换到既有 Tab 为 return', () => {
+        const lifecycle = createLifecycle();
+        const tab1 = page('pages/tab1');
+        const tab2 = page('pages/tab2');
+
+        lifecycle.onPageShow(tab1);
+        lifecycle.onPageHide(tab1);
+        expect(lifecycle.onPageShow(tab2).reason).toBe('enter');
+        lifecycle.onPageHide(tab2);
+        const event = lifecycle.onPageShow(tab1);
+        expect(event.reason).toBe('return');
+        expect(event.from.route).toBe('pages/tab2');
+    });
+
+    test('应用后台恢复为 resume，不追加历史，不带来源', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const first = lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onAppHide();
+        const event = lifecycle.onPageShow(a);
+
+        expect(event.reason).toBe('resume');
+        expect(event.page.pid).toBe(first.page.pid);
+        expect(event.from).toBeUndefined();
+        expect(reasons(lifecycle)).toEqual(['pages/a:enter']);
+    });
+
+    test('App onHide 先于页面 onHide 触发时同样识别为 resume', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageShow(a);
+        lifecycle.onAppHide();
+        lifecycle.onPageHide(a);
+        expect(lifecycle.onPageShow(a).reason).toBe('resume');
+    });
+
+    test('应用后台期间出现的新页面为 enter，但不推测来源', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onAppHide();
+        const event = lifecycle.onPageShow(page('pages/entry'));
+
+        expect(event.reason).toBe('enter');
+        expect(event.from).toBeUndefined();
+    });
+
+    test('未经 onHide 的重复 onShow 标记为 unknown，不追加历史', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageShow(a);
+        const event = lifecycle.onPageShow(a);
+
+        expect(event.reason).toBe('unknown');
+        expect(event.from).toBeUndefined();
+        expect(reasons(lifecycle)).toEqual(['pages/a:enter']);
+    });
+
+    test('extra 绑定到页面实例：返回时沿用，事件保存浅拷贝快照', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const b = page('pages/b');
+        const extra = {name: 'feed'};
+
+        lifecycle.onPageShow(a, extra);
+        extra.name = 'mutated';
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        const back = lifecycle.onPageShow(a);
+
+        expect(back.page.extra).toEqual({name: 'feed'});
+        expect(back.from.extra).toBeUndefined();
+        lifecycle.getHistory()[0].page.extra.name = 'changed-by-reader';
+        expect(lifecycle.getHistory()[0].page.extra.name).toBe('feed');
+    });
+
+    test('事件中不包含页面对象', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        a.marker = {};
+        const event = lifecycle.onPageShow(a);
+        expect(Object.values(event).includes(a)).toBe(false);
+        expect(Object.values(event.page).includes(a)).toBe(false);
+        expect(event.page).toEqual({pid: event.page.pid, route: 'pages/a'});
+    });
+
+    test('reset 清空历史，reLaunch 目标为 enter 且无来源', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageShow(a);
+        lifecycle.reset();
+        const event = lifecycle.onPageShow(page('pages/home'));
+
+        expect(event.reason).toBe('enter');
+        expect(event.from).toBeUndefined();
+        expect(reasons(lifecycle)).toEqual(['pages/home:enter']);
+        expect(lifecycle.snapshot().sessionId).toBe(2);
+    });
+
+    test('reset 之前的页面实例在新会话中再次显示时标记为 unknown', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.reset();
+        const event = lifecycle.onPageShow(a);
+
+        expect(event.reason).toBe('unknown');
+        expect(lifecycle.getHistory()).toEqual([]);
+    });
+
+    test('未调用 reset 时 reLaunch 后历史照常保留', () => {
+        const lifecycle = createLifecycle();
+        lifecycle.onPageShow(page('pages/a'));
+        lifecycle.onPageShow(page('pages/home'));
+
+        expect(reasons(lifecycle)).toEqual(['pages/a:enter', 'pages/home:enter']);
+        expect(lifecycle.snapshot().sessionId).toBe(1);
+    });
+
+    test('历史超过上限时移除最早事件，当前事件不计入上限', () => {
+        const lifecycle = createLifecycle({maxHistory: 2});
+        const [a, b, c] = [page('pages/a'), page('pages/b'), page('pages/c')];
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        lifecycle.onPageHide(b);
+        lifecycle.onPageShow(c);
+
+        expect(reasons(lifecycle)).toEqual(['pages/b:enter', 'pages/c:enter']);
+        expect(lifecycle.getCurrent().page.route).toBe('pages/c');
+    });
+
+    test('N=0 不保留历史，且显示原因判断不受历史上限影响', () => {
+        const lifecycle = createLifecycle({maxHistory: 0});
+        const a = page('pages/a');
+        const b = page('pages/b');
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        const back = lifecycle.onPageShow(a);
+
+        expect(back.reason).toBe('return');
+        expect(lifecycle.getCurrent().reason).toBe('return');
+        expect(lifecycle.getHistory()).toEqual([]);
+    });
+
+    test('maxHistory 必须是非负整数', () => {
+        expect(() => createLifecycle({maxHistory: -1})).toThrow(RangeError);
+        expect(() => createLifecycle({maxHistory: 1.5})).toThrow(RangeError);
+    });
+
+    test('页面实例无效时忽略接线并警告', () => {
+        const warnings = [];
+        const lifecycle = createLifecycle({warn: (message) => warnings.push(message)});
+        expect(lifecycle.onPageShow(undefined)).toBeUndefined();
+        lifecycle.onPageHide(null);
+        expect(warnings).toHaveLength(2);
+        expect(lifecycle.getCurrent()).toBeUndefined();
+    });
+
+    test('未见过的页面实例触发 onHide 时忽略', () => {
+        const lifecycle = createLifecycle();
+        lifecycle.onPageHide(page('pages/a'));
+        expect(lifecycle.getCurrent()).toBeUndefined();
+    });
+
+    test('createLifecycle 返回 Lifecycle 实例', () => {
+        expect(createLifecycle()).toBeInstanceOf(Lifecycle);
+    });
+});
+
+describe('@mini-dev/hook decoration', () => {
+    test('Page decoration 接入 onShow / onHide，并通过 getExtra 提取 extra', () => {
         const lifecycle = createLifecycle();
         const decoration = createPageLifecycleHook(lifecycle, {
-            getPageInfo: (instance) => ({pid: instance.pid, route: instance.route})
+            getExtra: (instance) => ({name: instance.bizName})
         });
-        const host = {pid: 'a', route: 'pages/a'};
-        decoration.onShow(host).before.call(host);
-        expect(lifecycle.getCurrent().page.pid).toBe('a');
+        const a = {route: 'pages/a', bizName: 'home'};
+        const b = {route: 'pages/b', bizName: 'detail'};
+
+        decoration.onShow({}).before.call(a);
+        decoration.onHide({}).before.call(a);
+        decoration.onShow({}).before.call(b);
+        decoration.onShow({}).before.call(a);
+
+        const current = lifecycle.getCurrent();
+        expect(current.reason).toBe('return');
+        expect(current.page.extra).toEqual({name: 'home'});
+        expect(current.from.extra).toEqual({name: 'detail'});
+    });
+
+    test('App decoration 接入 onHide', () => {
+        const lifecycle = createLifecycle();
+        const pageDecoration = createPageLifecycleHook(lifecycle);
+        const appDecoration = createAppLifecycleHook(lifecycle);
+        const a = {route: 'pages/a'};
+
+        pageDecoration.onShow({}).before.call(a);
+        pageDecoration.onHide({}).before.call(a);
+        appDecoration.onHide({}).before.call({});
+        pageDecoration.onShow({}).before.call(a);
+
+        expect(lifecycle.getCurrent().reason).toBe('resume');
     });
 });
