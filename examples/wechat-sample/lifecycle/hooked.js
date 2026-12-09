@@ -9,8 +9,12 @@ const hookedLifecycle = createLifecycle(options);
  * 以原生 App / Page 为基础创建包装构造器并装配 decoration。
  * 不调用 mount 覆盖全局 App / Page，只有使用 HookedApp / HookedPage 注册的 App 与页面会被接线。
  */
-const HookedApp = create(App).use(createAppLifecycleHook(hookedLifecycle));
-const HookedPage = create(Page).use(createPageLifecycleHook(hookedLifecycle, {
+const HookedApp = create(App);
+const HookedPage = create(Page);
+
+
+HookedApp.use(createAppLifecycleHook(hookedLifecycle));
+HookedPage.use(createPageLifecycleHook(hookedLifecycle, {
     getExtra(page) {
         return page.lifecycleExtra;
     }
