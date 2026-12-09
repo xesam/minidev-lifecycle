@@ -5,7 +5,7 @@
 ## 定位与职责边界
 
 - 只回答「这次页面显示的原因是什么、会话内访问过哪些页面」。展示广告、刷新等策略由业务决定，不属于本库职责。
-- 只接入页面 `onShow` / `onHide` 与 App `onHide`。不拦截导航 API，不提供导航前通知接口，不访问 `wx` / `my` / `tt` 全局对象。
+- 只接入页面与 App 的 `onShow` / `onHide`（接口对称）。不拦截导航 API，不提供导航前通知接口，不访问 `wx` / `my` / `tt` 全局对象。
 - API 只接收页面实例与可选 `extra`；`pid` 生成、实例状态保存属于实现细节，不进入 API。
 - 不提供自有 `Page` / `App` 构造器包装。`@mini-dev/hook` 集成是可选适配：`createPageLifecycleHook` / `createAppLifecycleHook` 返回 decoration，由宿主装配；本库运行不依赖 `@mini-dev/hook`。
 - 无法观测或不能可靠判断时标记为 `unknown`，不推测原因与来源。
@@ -87,6 +87,7 @@
 - 每个 `Lifecycle` 实例维护一个会话的内存状态；`reset()` 清空历史与当前事件并递增 `sessionId`。`createLifecycle()` 直接返回 `Lifecycle` 实例。
 - 页面实例状态以页面对象为键保存在 `WeakMap` 中，不在页面对象上写入属性，也不需要 `onUnload` 清理；`pid` 为自增数字，跨会话不重复。
 - 本会话见过的 `pid` 集合独立于历史上限保存，`reset()` 时清空。
+- App 后台标记由 `onAppHide()` 设置，不由 `onAppShow()` 清除或设置：App `onHide` 与页面 `onShow` 之间隔着整个后台期，顺序确定；App `onShow` 与页面 `onShow` 的先后在三端未验证，且冷启动也会触发 App `onShow`。`onAppShow()` 为接口对称而保留，当前不执行任何操作；后续若需记录入口信息（`scene` / `path`），只用于记录，不参与判断。
 - 默认历史上限 20 条。
 
 ## 测试约定

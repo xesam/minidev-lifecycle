@@ -1,1 +1,17 @@
-.page { padding: 32rpx; }
+.hero-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 24rpx;
+}
+
+.session {
+    font-size: 24rpx;
+    color: var(--color-text-3);
+}
+
+.footnote {
+    margin: 16rpx 8rpx 0;
+    font-size: 22rpx;
+    color: var(--color-text-3);
+}

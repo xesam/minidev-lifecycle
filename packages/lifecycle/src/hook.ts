@@ -30,6 +30,13 @@ export function createPageLifecycleHook(lifecycle: Lifecycle, options: PageLifec
 /** 返回可由宿主通过 `_App.use(...)` 装配到 @mini-dev/hook 的 App decoration。 */
 export function createAppLifecycleHook(lifecycle: Lifecycle) {
     return {
+        onShow() {
+            return {
+                before() {
+                    lifecycle.onAppShow();
+                }
+            };
+        },
         onHide() {
             return {
                 before() {

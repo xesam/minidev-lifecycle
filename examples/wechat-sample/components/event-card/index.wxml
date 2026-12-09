@@ -1,0 +1,37 @@
+<view class="card event-card">
+    <view class="event-title">{{title}}</view>
+    <view class="event-desc">{{desc}}</view>
+
+    <view class="event-section">当前显示</view>
+    <block wx:if="{{event}}">
+        <view class="chip chip-{{event.reason}}">{{event.reasonText}}</view>
+        <view class="event-page">
+            <text>{{event.page}}</text>
+            <text class="pid">#{{event.pid}}</text>
+        </view>
+        <view class="event-meta">{{event.from ? '来自 ' + event.from : '无来源页面'}}</view>
+        <view class="event-meta">第 {{event.sequence}} 次显示 · {{event.time}}</view>
+    </block>
+    <view wx:else class="empty">暂无当前事件</view>
+
+    <block wx:if="{{history}}">
+        <view class="event-section">历史访问<text class="event-count">{{history.length}} 条</text></view>
+        <view wx:if="{{history.length}}" class="timeline">
+            <view class="timeline-item" wx:for="{{history}}" wx:key="sequence">
+                <view class="timeline-dot dot-{{item.reason}}"></view>
+                <view class="timeline-body">
+                    <view class="timeline-page">
+                        <text>{{item.page}}</text>
+                        <text class="pid">#{{item.pid}}</text>
+                    </view>
+                    <view class="timeline-meta">
+                        <text class="reason-{{item.reason}}">{{item.reasonText}}</text>
+                        <text> · {{item.time}}</text>
+                    </view>
+                    <view wx:if="{{item.from}}" class="timeline-meta">来自 {{item.from}}</view>
+                </view>
+            </view>
+        </view>
+        <view wx:else class="empty">本会话暂无记录</view>
+    </block>
+</view>

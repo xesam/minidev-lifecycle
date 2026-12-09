@@ -1,0 +1,110 @@
+:host {
+    display: block;
+    height: 100%;
+}
+
+.event-card {
+    height: 100%;
+    box-sizing: border-box;
+    padding: 24rpx;
+}
+
+.event-title {
+    font-size: 28rpx;
+    font-weight: 600;
+}
+
+.event-desc {
+    margin-top: 4rpx;
+    font-size: 22rpx;
+    color: var(--color-text-3);
+    font-family: Menlo, monospace;
+    word-break: break-all;
+}
+
+/* 区域小标题：当前显示 / 历史访问 */
+.event-section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 24rpx 0 16rpx;
+    padding-top: 20rpx;
+    border-top: 1rpx solid var(--color-border);
+    font-size: 22rpx;
+    color: var(--color-text-3);
+}
+
+.event-count {
+    font-size: 22rpx;
+}
+
+.event-page {
+    margin-top: 12rpx;
+    font-size: 30rpx;
+    font-weight: 600;
+}
+
+.event-meta {
+    margin-top: 4rpx;
+    font-size: 22rpx;
+    color: var(--color-text-2);
+}
+
+/* 历史访问时间线（窄列布局：页面一行，原因与时间一行，来源一行） */
+.timeline-item {
+    position: relative;
+    display: flex;
+    padding-bottom: 24rpx;
+}
+
+.timeline-item::before {
+    content: '';
+    position: absolute;
+    left: 7rpx;
+    top: 30rpx;
+    bottom: 0;
+    width: 2rpx;
+    background: var(--color-border);
+}
+
+.timeline-item:last-child {
+    padding-bottom: 0;
+}
+
+.timeline-item:last-child::before {
+    display: none;
+}
+
+.timeline-dot {
+    flex: none;
+    width: 16rpx;
+    height: 16rpx;
+    margin-top: 12rpx;
+    margin-right: 16rpx;
+    border-radius: 50%;
+}
+
+.dot-enter { background: var(--color-enter); }
+.dot-return { background: var(--color-return); }
+
+.timeline-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.timeline-page {
+    font-size: 26rpx;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.timeline-meta {
+    margin-top: 2rpx;
+    font-size: 22rpx;
+    color: var(--color-text-3);
+}
+
+.reason-enter { color: var(--color-enter); }
+.reason-return { color: var(--color-return); }

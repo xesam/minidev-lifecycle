@@ -32,6 +32,9 @@ module.exports = createLifecycle({maxHistory: 20});
 const lifecycle = require('./lifecycle');
 
 App({
+    onShow() {
+        lifecycle.onAppShow();
+    },
     onHide() {
         lifecycle.onAppHide();
     }
@@ -129,13 +132,14 @@ flowchart TD
 | `createLifecycle(options?)` | 创建 `Lifecycle` 实例。`options`：`maxHistory`（默认 20）、`now`、`warn` |
 | `onPageShow(page, extra?)` | 页面 `onShow` 接线，返回本次页面显示事件；`page` 不是对象时打印警告并返回 `undefined` |
 | `onPageHide(page, extra?)` | 页面 `onHide` 接线 |
+| `onAppShow()` | App `onShow` 接线（当前不参与判断，见下方说明） |
 | `onAppHide()` | App `onHide` 接线 |
 | `reset()` | 开启新会话，清空历史与当前事件 |
 | `getCurrent()` | 当前页面显示事件 |
 | `getHistory()` | 历史访问事件列表 |
 | `snapshot()` | `{sessionId, current, history}` |
 | `createPageLifecycleHook(lifecycle, {getExtra?})` | 返回 Page decoration，接入页面 `onShow` / `onHide` |
-| `createAppLifecycleHook(lifecycle)` | 返回 App decoration，接入 App `onHide` |
+| `createAppLifecycleHook(lifecycle)` | 返回 App decoration，接入 App `onShow` / `onHide` |
 
 页面显示事件结构：
 
@@ -150,6 +154,8 @@ interface PageDisplayEvent {
 ```
 
 读取方法返回的都是副本，修改返回值不影响库内记录。
+
+App 与页面均接入 `onShow` / `onHide`，接口保持对称。应用恢复的判断依据是 `onAppHide()`：它与页面 `onShow` 之间隔着整个后台期，不受各平台 App `onShow` 与页面 `onShow` 先后顺序的影响；`onAppShow()` 当前不执行任何操作，保留接线以便后续扩展。
 
 ## 6. 已知边界
 

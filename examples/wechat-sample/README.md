@@ -8,20 +8,37 @@
 2. 在本目录执行 `npm install`（依赖 `@mini-dev/lifecycle` 通过 `file:` 引用本地库包）。
 3. 用微信开发者工具打开本目录，执行「工具 → 构建 npm」。库包修改后需重新构建 npm。
 
-## 2. 显式接线（默认）
+## 2. 示例结构
 
-| 文件 | 接线内容 |
+同一组 App 与页面同时接入两个独立的 `Lifecycle` 实例，配置相同（`lifecycle/options.js`，`maxHistory: 10`）：
+
+| 实例 | 文件 | 接线方式 |
+|---|---|---|
+| `manualLifecycle` | `lifecycle/manual.js` | App 与页面在 `onShow` / `onHide` 中显式调用 `onAppShow` / `onAppHide` / `onPageShow` / `onPageHide` |
+| `hookedLifecycle` | `lifecycle/hooked.js` | 通过 `@mini-dev/hook` 的 `create(App)` / `create(Page)` 创建 `HookedApp` / `HookedPage`，并装配 `createAppLifecycleHook` / `createPageLifecycleHook` |
+
+`HookedApp` / `HookedPage` 是包装构造器，不调用 `mount` 覆盖全局 `App` / `Page`；只有用它们注册的 App 与页面会被 Hook 接线。示例中 `app.js` 与各页面都使用包装构造器注册，同时在方法体内保留手动接线，因此两个实例观察到的是同一组生命周期。
+
+页面 `extra` 统一取自页面实例的 `lifecycleExtra`：首页在 Page 选项中声明，详情页在 `onLoad` 中按层级设置。
+
+## 3. 页面与操作
+
+| 页面 | 内容 |
 |---|---|
-| `lifecycle.js` | 创建共享的 `Lifecycle` 实例（`maxHistory: 5`） |
-| `app.js` | App `onHide` 调用 `lifecycle.onAppHide()` |
-| `pages/index/index.js` | `onShow` / `onHide` 接线；「重新开始会话」按钮在 `wx.reLaunch` 前调用 `lifecycle.reset()` |
-| `pages/detail/index.js` | `onShow` / `onHide` 接线；返回按钮直接调用 `wx.navigateBack()` |
+| `pages/index` | 两个实例各一张卡片并列展示，卡片内包含当前显示事件与历史访问时间线；顶部显示两者记录是否一致；提供打开详情页、仅 `reset()`、`reset()` + `wx.reLaunch` 三个操作 |
+| `pages/detail` | 可逐层打开新的详情页（每层是新页面实例）、返回上一页、直接返回首页 |
 
-页面通过 Page 选项中的 `lifecycleExtra: {name}` 提供 `extra`。首页展示当前显示原因、来源页面与历史访问记录。
+各显示原因的触发方式：
 
-## 3. Hook 装配（可选）
+| 原因 | 操作 |
+|---|---|
+| `enter` 新来到 | 打开详情页；或 `reset()` + `reLaunch` 后的新首页 |
+| `return` 回到 | 从详情页返回 |
+| `resume` 应用恢复 | 切到后台后再返回 |
+| `unknown` 无法判断 | 首页点击「仅开启新会话」，打开详情页再返回：首页实例创建于上一会话 |
 
-`app/hook-setup.js` 通过 `@mini-dev/hook` 装配 `createAppLifecycleHook` 与 `createPageLifecycleHook`，并 mount 到全局 `App` / `Page`。启用方式：
+展示数据由 `utils/view.js` 从两个实例的 `snapshot()` 生成；一致性比较的内容为会话 ID、显示原因、页面路由、`pid` 与来源 `pid`，不比较时间戳。
 
-1. 取消 `app.js` 顶部 `require('./app/hook-setup')(lifecycle);` 的注释（必须在 `App()` 调用之前执行）。
-2. 删除 `app.js` 与各页面中的显式接线调用，否则同一次生命周期会被记录两次。
+## 4. 在业务项目中使用
+
+实际项目只需选择其中一种接线方式，不要让同一个实例既手动接线又 Hook 接线，否则同一次生命周期会被记录两次。若希望所有页面无需替换构造器，可对包装构造器调用 `mount('App')` / `mount('Page')` 替换全局方法（需在 `App()` 调用之前执行），但 `@mini-dev/hook` 文档不建议覆盖框架内置方法。

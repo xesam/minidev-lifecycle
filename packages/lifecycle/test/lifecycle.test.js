@@ -112,6 +112,26 @@ describe('Lifecycle', () => {
         expect(reasons(lifecycle)).toEqual(['pages/a:enter']);
     });
 
+    test('App onShow 不影响判断：先于或晚于页面 onShow 触发均识别为 resume', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const b = page('pages/b');
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onAppHide();
+        lifecycle.onAppShow();
+        expect(lifecycle.onPageShow(a).reason).toBe('resume');
+
+        lifecycle.onPageHide(a);
+        lifecycle.onAppHide();
+        expect(lifecycle.onPageShow(a).reason).toBe('resume');
+        lifecycle.onAppShow();
+
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        expect(lifecycle.getCurrent().reason).toBe('enter');
+    });
+
     test('App onHide 先于页面 onHide 触发时同样识别为 resume', () => {
         const lifecycle = createLifecycle();
         const a = page('pages/a');
@@ -278,7 +298,7 @@ describe('@mini-dev/hook decoration', () => {
         expect(current.from.extra).toEqual({name: 'detail'});
     });
 
-    test('App decoration 接入 onHide', () => {
+    test('App decoration 接入 onShow / onHide', () => {
         const lifecycle = createLifecycle();
         const pageDecoration = createPageLifecycleHook(lifecycle);
         const appDecoration = createAppLifecycleHook(lifecycle);
@@ -287,6 +307,7 @@ describe('@mini-dev/hook decoration', () => {
         pageDecoration.onShow({}).before.call(a);
         pageDecoration.onHide({}).before.call(a);
         appDecoration.onHide({}).before.call({});
+        appDecoration.onShow({}).before.call({});
         pageDecoration.onShow({}).before.call(a);
 
         expect(lifecycle.getCurrent().reason).toBe('resume');

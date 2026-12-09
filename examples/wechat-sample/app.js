@@ -1,10 +1,13 @@
-const lifecycle = require('./lifecycle');
+const manualLifecycle = require('./lifecycle/manual');
+const {HookedApp} = require('./lifecycle/hooked');
 
-// Hook 集成示例：需在 App() 调用前装配，取消下一行注释即可（页面会改由 Hook 接线）。
-// require('./app/hook-setup')(lifecycle);
-
-App({
+// HookedApp 由 @mini-dev/hook 在 onShow / onHide 执行前接线 hookedLifecycle；
+// 下方方法体内为 manualLifecycle 的手动接线。两种方式互不干扰。
+HookedApp({
+    onShow() {
+        manualLifecycle.onAppShow();
+    },
     onHide() {
-        lifecycle.onAppHide();
+        manualLifecycle.onAppHide();
     }
 });

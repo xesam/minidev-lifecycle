@@ -1,1 +1,6 @@
-{"navigationBarTitleText": "详情"}
+{
+    "navigationBarTitleText": "详情",
+    "usingComponents": {
+        "event-card": "/components/event-card/index"
+    }
+}

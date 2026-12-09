@@ -1,4 +1,41 @@
-<view class="page">
-    <view>这是详情页。返回首页后，首页会记录“回到页面”。</view>
-    <button bindtap="goBack">返回</button>
+<view class="container">
+    <view class="card hero">
+        <view class="hero-title">详情 {{level}}</view>
+        <view class="hero-desc">每次 navigateTo 都会创建新的页面实例，pid 随之变化；返回上一页时，上一页记为「回到」，来源为当前页面。</view>
+        <view class="status {{consistent ? 'status-ok' : 'status-warn'}}">
+            <view class="status-dot"></view>
+            <text>{{consistent ? '两个实例记录一致' : '两个实例记录不一致'}}</text>
+        </view>
+    </view>
+
+    <view class="section-title">实例记录</view>
+    <view class="card-row">
+        <view class="card-col"><event-card title="手动接线" desc="onPageShow(this)" event="{{manual.current}}" /></view>
+        <view class="card-col"><event-card title="Hook 接线" desc="create(Page).use(...)" event="{{hooked.current}}" /></view>
+    </view>
+
+    <view class="section-title">试一试</view>
+    <view class="card">
+        <view class="action" hover-class="action-hover" bindtap="openNext">
+            <view class="action-body">
+                <view class="action-title">打开详情 {{level + 1}}</view>
+                <view class="action-desc">新页面实例记为 <text class="chip chip-enter">新来到</text>，来源为详情 {{level}}</view>
+            </view>
+            <text class="action-arrow">›</text>
+        </view>
+        <view class="action" hover-class="action-hover" bindtap="goBack">
+            <view class="action-body">
+                <view class="action-title">返回上一页</view>
+                <view class="action-desc">上一页记为 <text class="chip chip-return">回到</text>，来源为详情 {{level}}</view>
+            </view>
+            <text class="action-arrow">›</text>
+        </view>
+        <view wx:if="{{level > 1}}" class="action" hover-class="action-hover" bindtap="goHome">
+            <view class="action-body">
+                <view class="action-title">直接返回首页</view>
+                <view class="action-desc">中间页面不会显示，首页记为 <text class="chip chip-return">回到</text>，来源为详情 {{level}}</view>
+            </view>
+            <text class="action-arrow">›</text>
+        </view>
+    </view>
 </view>

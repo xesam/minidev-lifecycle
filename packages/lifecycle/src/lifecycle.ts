@@ -121,6 +121,15 @@ export class Lifecycle {
         record.hidden = true;
     }
 
+    /**
+     * App onShow 接线。为与 onAppHide 对称而提供，当前不参与判断：
+     * 显示原因依赖 onAppHide 设置的后台标记，因其与页面 onShow 之间隔着整个后台期，
+     * 不受各平台 App onShow 与页面 onShow 先后顺序的影响。
+     */
+    onAppShow(): void {
+        // 当前无操作
+    }
+
     /** App onHide 接线：标记小程序进入后台，用于识别应用恢复。 */
     onAppHide(): void {
         this.appHidden = true;
