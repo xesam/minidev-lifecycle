@@ -11,12 +11,19 @@ import {
 
 declare const console: {warn?: (message: string) => void} | undefined;
 
-/** 页面实例的内部记录；以页面对象为键存放在 WeakMap 中，不阻止页面对象回收。 */
+/** 已卸载页面 pid 的保留数量，用于 getPageState 返回 unloaded 与识别已卸载页面再次显示。 */
+const MAX_UNLOADED = 50;
+/** 存活页面记录上限；正常接入 onUnload 时记录数不超过页面栈层数加 Tab 页数。 */
+const MAX_ALIVE = 100;
+
+/** 存活页面实例的内部记录，以 pid 为键保存；不保存页面对象引用。 */
 interface PageRecord {
     pid: PageId;
     route?: string;
     extra?: PageExtra;
-    state: PageState;
+    state: Exclude<PageState, 'unloaded'>;
+    /** 最近一次显示时的会话 ID；未显示过时为 undefined。 */
+    shownSessionId?: number;
 }
 
 function clonePageInfo(info: PageInfo): PageInfo {
@@ -31,18 +38,38 @@ function isObjectLike(value: unknown): value is object {
     return (typeof value === 'object' || typeof value === 'function') && value !== null;
 }
 
+function isPageId(value: unknown): value is PageId {
+    return typeof value === 'string' || typeof value === 'number';
+}
+
+function readRoute(page: object): string | undefined {
+    const route = (page as {route?: unknown}).route;
+    return typeof route === 'string' && route.length > 0 ? route : undefined;
+}
+
+/** 默认页面 ID 读取：优先调用页面实例的 getPageId()（微信、抖音），其次读取 $id（支付宝）。 */
+export function defaultGetPageId(page: object): PageId | undefined {
+    const instance = page as {getPageId?: unknown; $id?: unknown};
+    if (typeof instance.getPageId === 'function') {
+        const id: unknown = (instance.getPageId as () => unknown).call(page);
+        if (isPageId(id)) return id;
+    }
+    return isPageId(instance.$id) ? instance.$id : undefined;
+}
+
 export class Lifecycle {
     private readonly maxHistory: number;
+    private readonly getPageId: (page: object) => PageId | undefined;
     private readonly now: () => number;
     private readonly warn: (message: string) => void;
-    private readonly records = new WeakMap<object, PageRecord>();
-    private nextPid = 0;
+    /** 存活页面记录；Map 按插入顺序迭代，超出上限时淘汰最早的记录。 */
+    private readonly records = new Map<PageId, PageRecord>();
+    /** 最近卸载的 pid，按卸载顺序保存。 */
+    private readonly unloaded = new Set<PageId>();
     private sequence = 0;
     private sessionId = 1;
     private history: PageDisplayEvent[] = [];
     private current?: PageDisplayEvent;
-    /** 本会话中显示过的页面实例；独立于历史上限，用于区分新来到与回到。 */
-    private seenPids = new Set<PageId>();
     /** 上次页面显示之后是否发生过 App onHide。 */
     private appHidden = false;
 
@@ -52,6 +79,7 @@ export class Lifecycle {
             throw new RangeError('maxHistory must be a non-negative integer');
         }
         this.maxHistory = maxHistory;
+        this.getPageId = options.getPageId || defaultGetPageId;
         this.now = options.now || Date.now;
         this.warn = options.warn || ((message) => {
             if (typeof console !== 'undefined' && console.warn) console.warn(message);
@@ -60,57 +88,57 @@ export class Lifecycle {
 
     /** 页面 onLoad 接线：生成页面实例记录，状态为 loaded；重复调用只更新 extra。 */
     onPageLoad(page: unknown, extra?: PageExtra): void {
-        if (!isObjectLike(page)) {
-            this.warnInvalidPage('onPageLoad');
-            return;
-        }
-        const record = this.records.get(page) || this.createRecord(page, 'loaded');
+        const pid = this.resolvePid(page, 'onPageLoad');
+        if (pid === undefined || this.unloaded.has(pid)) return;
+        const record = this.records.get(pid) || this.createRecord(pid, page as object);
         if (extra !== undefined) record.extra = {...extra};
     }
 
     /** 页面 onShow 接线：记录页面显示事件并返回该事件；页面实例无效时忽略并返回 undefined。 */
     onPageShow(page: unknown, extra?: PageExtra): PageDisplayEvent | undefined {
-        if (!isObjectLike(page)) {
-            this.warnInvalidPage('onPageShow');
-            return undefined;
-        }
+        const pid = this.resolvePid(page, 'onPageShow');
+        if (pid === undefined) return undefined;
 
-        let record = this.records.get(page);
         const previous = this.current?.page;
+        let record = this.records.get(pid);
+        let info: PageInfo;
         let reason: DisplayReason;
         let from: PageInfo | undefined;
 
-        if (!record || record.state === 'loaded') {
-            // 首次显示的页面实例：新来到页面。未接 onLoad 时在此生成记录。
-            // App 后台期间出现的新页面（如外部入口）不推测来源。
-            if (!record) record = this.createRecord(page, 'loaded');
-            reason = 'enter';
-            from = this.appHidden ? undefined : previous;
-        } else if (record.state === 'unloaded') {
-            // 已卸载的页面实例再次显示，不符合生命周期顺序，不推测原因。
+        if (this.unloaded.has(pid)) {
+            // 已卸载的页面实例再次显示，不符合生命周期顺序，不推测原因，也不恢复记录。
             reason = 'unknown';
-        } else if (!this.seenPids.has(record.pid)) {
-            // reset() 之前显示过的页面实例在新会话中再次显示，无法可靠判断原因。
-            reason = 'unknown';
-        } else if (this.appHidden && previous?.pid === record.pid) {
-            reason = 'resume';
-        } else if (record.state === 'shown') {
-            // 同一页面实例未经 onHide 再次 onShow，不推测原因。
-            reason = 'unknown';
+            const route = readRoute(page as object);
+            info = {pid, ...(route !== undefined ? {route} : {}), ...(extra !== undefined ? {extra} : {})};
         } else {
-            reason = 'return';
-            from = this.appHidden || previous?.pid === record.pid ? undefined : previous;
+            if (!record) record = this.createRecord(pid, page as object);
+            if (record.shownSessionId === undefined) {
+                // 首次显示的页面实例：新来到页面。App 后台期间出现的新页面（如外部入口）不推测来源。
+                reason = 'enter';
+                from = this.appHidden ? undefined : previous;
+            } else if (record.shownSessionId !== this.sessionId) {
+                // reset() 之前显示过的页面实例在新会话中再次显示，无法可靠判断原因。
+                reason = 'unknown';
+            } else if (this.appHidden && previous?.pid === pid) {
+                reason = 'resume';
+            } else if (record.state === 'shown') {
+                // 同一页面实例未经 onHide 再次 onShow，不推测原因。
+                reason = 'unknown';
+            } else {
+                reason = 'return';
+                from = this.appHidden || previous?.pid === pid ? undefined : previous;
+            }
+            if (extra !== undefined) record.extra = {...extra};
+            record.state = 'shown';
+            record.shownSessionId = this.sessionId;
+            info = record;
         }
-
-        if (extra !== undefined) record.extra = {...extra};
-        this.setState(record, 'shown');
-        this.seenPids.add(record.pid);
         this.appHidden = false;
 
         const event: PageDisplayEvent = {
             sequence: ++this.sequence,
             timestamp: this.now(),
-            page: clonePageInfo(record),
+            page: clonePageInfo(info),
             reason,
             ...(from ? {from: clonePageInfo(from)} : {})
         };
@@ -126,29 +154,31 @@ export class Lifecycle {
 
     /** 页面 onHide 接线。 */
     onPageHide(page: unknown, extra?: PageExtra): void {
-        if (!isObjectLike(page)) {
-            this.warnInvalidPage('onPageHide');
-            return;
-        }
-        const record = this.records.get(page);
+        const pid = this.resolvePid(page, 'onPageHide');
+        if (pid === undefined) return;
+        const record = this.records.get(pid);
         if (!record) return;
         if (extra !== undefined) record.extra = {...extra};
-        this.setState(record, 'hidden');
+        record.state = 'hidden';
     }
 
-    /** 页面 onUnload 接线：状态置为 unloaded。navigateBack / redirectTo 关闭页面时只触发 onUnload。 */
+    /** 页面 onUnload 接线：释放页面记录，pid 记入已卸载集合。navigateBack / redirectTo 关闭页面时只触发 onUnload。 */
     onPageUnload(page: unknown): void {
-        if (!isObjectLike(page)) {
-            this.warnInvalidPage('onPageUnload');
-            return;
+        const pid = this.resolvePid(page, 'onPageUnload');
+        if (pid === undefined || !this.records.delete(pid)) return;
+        this.unloaded.add(pid);
+        if (this.unloaded.size > MAX_UNLOADED) {
+            this.unloaded.delete(this.unloaded.values().next().value as PageId);
         }
-        const record = this.records.get(page);
-        if (record) record.state = 'unloaded';
     }
 
-    /** 查询页面实例的生命周期状态；未接线或页面实例无效时返回 undefined。 */
+    /** 查询页面实例的生命周期状态；未接线、记录已淘汰或页面实例无效时返回 undefined。 */
     getPageState(page: unknown): PageState | undefined {
-        return isObjectLike(page) ? this.records.get(page)?.state : undefined;
+        if (!isObjectLike(page)) return undefined;
+        const pid = this.getPageId(page);
+        if (!isPageId(pid)) return undefined;
+        if (this.unloaded.has(pid)) return 'unloaded';
+        return this.records.get(pid)?.state;
     }
 
     /**
@@ -173,7 +203,6 @@ export class Lifecycle {
         this.sessionId += 1;
         this.history = [];
         this.current = undefined;
-        this.seenPids.clear();
         this.appHidden = false;
     }
 
@@ -193,24 +222,30 @@ export class Lifecycle {
         return this.history.map((event) => this.cloneEvent(event));
     }
 
-    private createRecord(page: object, state: PageState): PageRecord {
-        const route = (page as {route?: unknown}).route;
-        const record: PageRecord = {
-            pid: ++this.nextPid,
-            ...(typeof route === 'string' && route.length > 0 ? {route} : {}),
-            state
-        };
-        this.records.set(page, record);
+    /** 读取页面 ID；页面实例不是对象或读取不到 ID 时警告并返回 undefined。 */
+    private resolvePid(page: unknown, method: string): PageId | undefined {
+        if (!isObjectLike(page)) {
+            this.warn(`[@mini-dev/lifecycle] ${method} 忽略本次接线：页面实例必须是对象。`);
+            return undefined;
+        }
+        const pid = this.getPageId(page);
+        if (!isPageId(pid)) {
+            this.warn(`[@mini-dev/lifecycle] ${method} 忽略本次接线：无法读取页面 ID，请检查 getPageId 配置。`);
+            return undefined;
+        }
+        return pid;
+    }
+
+    private createRecord(pid: PageId, page: object): PageRecord {
+        const route = readRoute(page);
+        const record: PageRecord = {pid, ...(route !== undefined ? {route} : {}), state: 'loaded'};
+        this.records.set(pid, record);
+        if (this.records.size > MAX_ALIVE) {
+            const oldest = this.records.keys().next().value as PageId;
+            this.records.delete(oldest);
+            this.warn(`[@mini-dev/lifecycle] 存活页面记录超过 ${MAX_ALIVE} 条，已淘汰最早的记录，请检查页面是否接入 onUnload。`);
+        }
         return record;
-    }
-
-    /** unloaded 为终止状态，之后的 onShow / onHide 不再改变状态。 */
-    private setState(record: PageRecord, state: PageState): void {
-        if (record.state !== 'unloaded') record.state = state;
-    }
-
-    private warnInvalidPage(method: string): void {
-        this.warn(`[@mini-dev/lifecycle] ${method} 忽略本次接线：页面实例必须是对象。`);
     }
 
     private cloneEvent(event: PageDisplayEvent): PageDisplayEvent {

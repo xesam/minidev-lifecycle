@@ -1,8 +1,17 @@
-const { createLifecycle, Lifecycle, createPageLifecycleHook, createAppLifecycleHook } = require('../dist/cjs');
+const {
+    createLifecycle,
+    Lifecycle,
+    createPageLifecycleHook,
+    createAppLifecycleHook,
+    defaultGetPageId
+} = require('../dist/cjs');
 
-/** 模拟页面实例：只需要页面对象本身，route 由库从实例上读取。 */
-function page(route) {
-    return {route};
+let mockPageId = 0;
+
+/** 模拟页面实例：提供 route 与 getPageId()（微信 / 抖音形式），每个实例的页面 ID 唯一。 */
+function page(route, extraProps = {}) {
+    const id = `page-${++mockPageId}`;
+    return {route, getPageId: () => id, ...extraProps};
 }
 
 function reasons(lifecycle) {
@@ -394,13 +403,90 @@ describe('页面生命周期状态', () => {
     });
 });
 
+describe('页面 ID', () => {
+    test('默认读取页面实例的 getPageId()，作为事件中的 pid', () => {
+        const lifecycle = createLifecycle();
+        const a = {route: 'pages/a', getPageId: () => 'wx-1'};
+        expect(lifecycle.onPageShow(a).page.pid).toBe('wx-1');
+    });
+
+    test('没有 getPageId() 时默认读取 $id', () => {
+        const lifecycle = createLifecycle();
+        const a = {route: 'pages/a', $id: 7};
+        expect(lifecycle.onPageShow(a).page.pid).toBe(7);
+    });
+
+    test('defaultGetPageId 优先 getPageId()，其次 $id，都没有时返回 undefined', () => {
+        expect(defaultGetPageId({getPageId: () => 'wx-1', $id: 7})).toBe('wx-1');
+        expect(defaultGetPageId({$id: 7})).toBe(7);
+        expect(defaultGetPageId({})).toBeUndefined();
+    });
+
+    test('支持自定义 getPageId', () => {
+        const lifecycle = createLifecycle({getPageId: (instance) => instance.customId});
+        const a = {route: 'pages/a', customId: 'custom-a'};
+        lifecycle.onPageLoad(a);
+        expect(lifecycle.onPageShow(a).page.pid).toBe('custom-a');
+        expect(lifecycle.getPageState(a)).toBe('shown');
+    });
+
+    test('页面实例以 pid 识别：pid 相同的不同对象视为同一实例', () => {
+        const lifecycle = createLifecycle();
+        lifecycle.onPageShow({route: 'pages/a', $id: 1});
+        lifecycle.onPageHide({route: 'pages/a', $id: 1});
+        lifecycle.onPageShow({route: 'pages/b', $id: 2});
+        const back = lifecycle.onPageShow({route: 'pages/a', $id: 1});
+
+        expect(back.reason).toBe('return');
+        expect(back.page.pid).toBe(1);
+    });
+
+    test('读取不到页面 ID 时忽略接线并警告', () => {
+        const warnings = [];
+        const lifecycle = createLifecycle({warn: (message) => warnings.push(message)});
+        const a = {route: 'pages/a'};
+        lifecycle.onPageLoad(a);
+        expect(lifecycle.onPageShow(a)).toBeUndefined();
+        lifecycle.onPageHide(a);
+        lifecycle.onPageUnload(a);
+
+        expect(warnings).toHaveLength(4);
+        expect(lifecycle.getCurrent()).toBeUndefined();
+        expect(lifecycle.getPageState(a)).toBeUndefined();
+    });
+
+    test('只保留最近 50 个已卸载页面的状态', () => {
+        const lifecycle = createLifecycle();
+        const pages = Array.from({length: 51}, (_, i) => page(`pages/p${i}`));
+        pages.forEach((p) => {
+            lifecycle.onPageLoad(p);
+            lifecycle.onPageUnload(p);
+        });
+
+        expect(lifecycle.getPageState(pages[0])).toBeUndefined();
+        expect(lifecycle.getPageState(pages[1])).toBe('unloaded');
+        expect(lifecycle.getPageState(pages[50])).toBe('unloaded');
+    });
+
+    test('存活页面记录超过 100 条时淘汰最早的记录并警告', () => {
+        const warnings = [];
+        const lifecycle = createLifecycle({warn: (message) => warnings.push(message)});
+        const pages = Array.from({length: 101}, (_, i) => page(`pages/p${i}`));
+        pages.forEach((p) => lifecycle.onPageLoad(p));
+
+        expect(warnings).toHaveLength(1);
+        expect(lifecycle.getPageState(pages[0])).toBeUndefined();
+        expect(lifecycle.getPageState(pages[1])).toBe('loaded');
+    });
+});
+
 describe('@mini-dev/hook decoration', () => {
     test('Page decoration 接入 onLoad / onUnload，并通过 getExtra 提取 extra', () => {
         const lifecycle = createLifecycle();
         const decoration = createPageLifecycleHook(lifecycle, {
             getExtra: (instance) => ({name: instance.bizName})
         });
-        const a = {route: 'pages/a', bizName: 'home'};
+        const a = page('pages/a', {bizName: 'home'});
 
         decoration.onLoad({}).before.call(a);
         expect(lifecycle.getPageState(a)).toBe('loaded');
@@ -414,8 +500,8 @@ describe('@mini-dev/hook decoration', () => {
         const decoration = createPageLifecycleHook(lifecycle, {
             getExtra: (instance) => ({name: instance.bizName})
         });
-        const a = {route: 'pages/a', bizName: 'home'};
-        const b = {route: 'pages/b', bizName: 'detail'};
+        const a = page('pages/a', {bizName: 'home'});
+        const b = page('pages/b', {bizName: 'detail'});
 
         decoration.onShow({}).before.call(a);
         decoration.onHide({}).before.call(a);
@@ -432,7 +518,7 @@ describe('@mini-dev/hook decoration', () => {
         const lifecycle = createLifecycle();
         const pageDecoration = createPageLifecycleHook(lifecycle);
         const appDecoration = createAppLifecycleHook(lifecycle);
-        const a = {route: 'pages/a'};
+        const a = page('pages/a');
 
         pageDecoration.onShow({}).before.call(a);
         pageDecoration.onHide({}).before.call(a);

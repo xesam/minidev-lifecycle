@@ -1,6 +1,6 @@
 /**
  * 示例专用：记录最近加载的页面实例，供页面状态面板逐个查询 getPageState。
- * 库内部使用 WeakMap，无法枚举页面实例；已卸载的页面也不在 getCurrentPages() 中，
+ * 库不提供枚举页面实例的接口；已卸载的页面也不在 getCurrentPages() 中，
  * 因此由示例自行保留引用。只保留最近 MAX_TRACKED 个，避免无限增长。
  */
 const MAX_TRACKED = 8;

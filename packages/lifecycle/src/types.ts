@@ -1,5 +1,8 @@
-/** 页面实例 ID，由库在首次见到页面实例时生成；同一实例在其存续期间保持不变。 */
-export type PageId = number;
+/**
+ * 页面实例 ID，取自平台提供的页面 ID（微信 / 抖音 `getPageId()`，支付宝 `$id`）。
+ * 同一实例存续期间不变，不同实例互不相同，卸载后不复用。
+ */
+export type PageId = string | number;
 
 /** 宿主随生命周期接线传入的业务附加信息，事件中保存其浅拷贝快照。 */
 export type PageExtra = Record<string, unknown>;
@@ -38,6 +41,8 @@ export interface LifecycleSnapshot {
 export interface LifecycleOptions {
     /** 当前事件之前最多保留的历史访问事件数，默认 20。 */
     maxHistory?: number;
+    /** 从页面实例读取页面 ID；返回 undefined 时视为无效页面实例。默认为 defaultGetPageId。 */
+    getPageId?: (page: object) => PageId | undefined;
     now?: () => number;
     warn?: (message: string) => void;
 }

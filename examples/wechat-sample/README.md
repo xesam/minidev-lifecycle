@@ -45,7 +45,7 @@
 | 从详情页返回 | 详情页变为「已卸载」（只触发 `onUnload`，不经过「已隐藏」），首页恢复「显示中」 |
 | 切到后台再返回 | 当前页面经历「已隐藏」后恢复「显示中」；面板在 `onShow` 时刷新，只能看到恢复后的状态 |
 
-`getPageState` 需要页面实例作为参数，而库内部的 `WeakMap` 无法枚举，已卸载页面也不在 `getCurrentPages()` 中，因此示例在页面 `onLoad` 时通过 `utils/page-tracker.js` 自行保留页面实例引用。业务项目通常只查询当前页面（`getPageState(this)`），不需要这一步。
+`getPageState` 需要页面实例作为参数，而库不提供枚举页面实例的接口，已卸载页面也不在 `getCurrentPages()` 中，因此示例在页面 `onLoad` 时通过 `utils/page-tracker.js` 自行保留页面实例引用。业务项目通常只查询当前页面（`getPageState(this)`），不需要这一步。
 
 展示数据由 `utils/view.js` 从两个实例的 `snapshot()` 与 `getPageState()` 生成；一致性比较的内容为会话 ID、显示原因、页面路由、`pid`、来源 `pid` 与页面实例状态，不比较时间戳。
 

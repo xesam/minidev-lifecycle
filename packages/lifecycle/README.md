@@ -27,6 +27,18 @@ const {createLifecycle} = require('@mini-dev/lifecycle');
 module.exports = createLifecycle({maxHistory: 20});
 ```
 
+页面 ID 默认从页面实例读取：微信、抖音调用 `getPageId()`，支付宝读取 `$id`。如需自定义，传入 `getPageId`，可与内置的 `defaultGetPageId` 组合：
+
+```js
+const {createLifecycle, defaultGetPageId} = require('@mini-dev/lifecycle');
+
+module.exports = createLifecycle({
+    getPageId(page) {
+        return page.customPageId !== undefined ? page.customPageId : defaultGetPageId(page);
+    }
+});
+```
+
 ```js
 // app.js
 const lifecycle = require('./lifecycle');
@@ -124,11 +136,11 @@ flowchart TD
 
 事件中的页面信息为 `{pid, route, extra?}`：
 
-- `pid`：页面实例 ID，由库生成。同一实例保持不变，同一路由的不同实例互不相同。
+- `pid`：平台页面 ID（`string | number`），通过 `getPageId` 配置从页面实例读取。同一实例保持不变，同一路由的不同实例互不相同；业务可用 `this.getPageId()` / `this.$id` 与事件中的 `pid` 对应。
 - `route`：从页面实例的 `route` 属性读取。
 - `extra`：接线时传入的业务附加信息，绑定到页面实例；后续未传时沿用原值。事件中保存其浅拷贝。
 
-库不持有页面对象，也不在页面对象上写入属性。
+库以 `pid` 识别页面实例，不保存页面对象引用，也不在页面对象上写入属性。读取不到 `pid` 时忽略本次接线并打印警告。
 
 ### 4.3 页面生命周期状态
 
@@ -137,9 +149,9 @@ flowchart TD
 | `loaded` | 已触发 `onLoad`，尚未显示 |
 | `shown` | 最近一次为 `onShow` |
 | `hidden` | 最近一次为 `onHide`（含 App 进入后台） |
-| `unloaded` | 已触发 `onUnload`，之后不再变化 |
+| `unloaded` | 已触发 `onUnload`，之后不再变化；只保留最近 50 个已卸载页面，更早的返回 `undefined` |
 
-`navigateBack` / `redirectTo` 关闭页面时只触发 `onUnload`，状态会从 `shown` 直接变为 `unloaded`。状态与会话无关，`reset()` 不改变状态。未接入 `onLoad` 时，页面在首次 `onShow` 后才能查询到状态；未接入 `onUnload` 时，已关闭的页面停留在之前的状态。
+`navigateBack` / `redirectTo` 关闭页面时只触发 `onUnload`，状态会从 `shown` 直接变为 `unloaded`。状态与会话无关，`reset()` 不改变状态。未接入 `onLoad` 时，页面在首次 `onShow` 后才能查询到状态；**必须接入 `onUnload`**：页面记录在 `onUnload` 时释放；未接入时记录不会释放，已关闭的页面停留在之前的状态，存活记录超过 100 条时库会淘汰最早的记录并打印警告。
 
 ### 4.4 历史访问事件与会话
 
@@ -151,11 +163,11 @@ flowchart TD
 
 | API | 说明 |
 |---|---|
-| `createLifecycle(options?)` | 创建 `Lifecycle` 实例。`options`：`maxHistory`（默认 20）、`now`、`warn` |
+| `createLifecycle(options?)` | 创建 `Lifecycle` 实例。`options`：`maxHistory`（默认 20）、`getPageId`（默认 `defaultGetPageId`）、`now`、`warn` |
 | `onPageLoad(page, extra?)` | 页面 `onLoad` 接线，生成页面实例记录 |
 | `onPageShow(page, extra?)` | 页面 `onShow` 接线，返回本次页面显示事件；`page` 不是对象时打印警告并返回 `undefined` |
 | `onPageHide(page, extra?)` | 页面 `onHide` 接线 |
-| `onPageUnload(page)` | 页面 `onUnload` 接线 |
+| `onPageUnload(page)` | 页面 `onUnload` 接线，释放页面记录 |
 | `getPageState(page)` | 页面实例的生命周期状态；未接线时返回 `undefined` |
 | `onAppShow()` | App `onShow` 接线（当前不参与判断，见下方说明） |
 | `onAppHide()` | App `onHide` 接线 |
@@ -163,6 +175,7 @@ flowchart TD
 | `getCurrent()` | 当前页面显示事件 |
 | `getHistory()` | 历史访问事件列表 |
 | `snapshot()` | `{sessionId, current, history}` |
+| `defaultGetPageId(page)` | 内置页面 ID 读取：优先 `getPageId()`，其次 `$id`，都没有时返回 `undefined` |
 | `createPageLifecycleHook(lifecycle, {getExtra?})` | 返回 Page decoration，接入页面 `onLoad` / `onShow` / `onHide` / `onUnload` |
 | `createAppLifecycleHook(lifecycle)` | 返回 App decoration，接入 App `onShow` / `onHide` |
 
@@ -172,9 +185,9 @@ flowchart TD
 interface PageDisplayEvent {
     sequence: number;
     timestamp: number;
-    page: {pid: number; route?: string; extra?: Record<string, unknown>};
+    page: {pid: string | number; route?: string; extra?: Record<string, unknown>};
     reason: 'enter' | 'return' | 'resume' | 'unknown';
-    from?: {pid: number; route?: string; extra?: Record<string, unknown>};
+    from?: {pid: string | number; route?: string; extra?: Record<string, unknown>};
 }
 ```
 
