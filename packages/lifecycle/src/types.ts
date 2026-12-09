@@ -12,6 +12,15 @@ export interface PageInfo {
 
 export type DisplayReason = 'enter' | 'return' | 'resume' | 'unknown';
 
+/**
+ * 页面实例的生命周期状态：
+ * - `loaded`：已触发 onLoad，尚未显示；
+ * - `shown`：最近一次为 onShow；
+ * - `hidden`：最近一次为 onHide；
+ * - `unloaded`：已触发 onUnload，为终止状态。
+ */
+export type PageState = 'loaded' | 'shown' | 'hidden' | 'unloaded';
+
 export interface PageDisplayEvent {
     sequence: number;
     timestamp: number;

@@ -6,10 +6,17 @@ export interface PageLifecycleHookOptions {
     getExtra?: (page: unknown) => PageExtra | undefined;
 }
 
-/** 返回可由宿主通过 `_Page.use(...)` 装配到 @mini-dev/hook 的 Page decoration。 */
+/** 返回可由宿主通过 `_Page.use(...)` 装配到 @mini-dev/hook 的 Page decoration，接入 onLoad / onShow / onHide / onUnload。 */
 export function createPageLifecycleHook(lifecycle: Lifecycle, options: PageLifecycleHookOptions = {}) {
     const getExtra = (page: unknown) => options.getExtra?.(page);
     return {
+        onLoad() {
+            return {
+                before(this: unknown) {
+                    lifecycle.onPageLoad(this, getExtra(this));
+                }
+            };
+        },
         onShow() {
             return {
                 before(this: unknown) {
@@ -21,6 +28,13 @@ export function createPageLifecycleHook(lifecycle: Lifecycle, options: PageLifec
             return {
                 before(this: unknown) {
                     lifecycle.onPageHide(this, getExtra(this));
+                }
+            };
+        },
+        onUnload() {
+            return {
+                before(this: unknown) {
+                    lifecycle.onPageUnload(this);
                 }
             };
         }

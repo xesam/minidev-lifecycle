@@ -5,7 +5,8 @@ import {
     PageDisplayEvent,
     PageExtra,
     PageId,
-    PageInfo
+    PageInfo,
+    PageState
 } from './types';
 
 declare const console: {warn?: (message: string) => void} | undefined;
@@ -15,7 +16,7 @@ interface PageRecord {
     pid: PageId;
     route?: string;
     extra?: PageExtra;
-    hidden: boolean;
+    state: PageState;
 }
 
 function clonePageInfo(info: PageInfo): PageInfo {
@@ -57,6 +58,16 @@ export class Lifecycle {
         });
     }
 
+    /** 页面 onLoad 接线：生成页面实例记录，状态为 loaded；重复调用只更新 extra。 */
+    onPageLoad(page: unknown, extra?: PageExtra): void {
+        if (!isObjectLike(page)) {
+            this.warnInvalidPage('onPageLoad');
+            return;
+        }
+        const record = this.records.get(page) || this.createRecord(page, 'loaded');
+        if (extra !== undefined) record.extra = {...extra};
+    }
+
     /** 页面 onShow 接线：记录页面显示事件并返回该事件；页面实例无效时忽略并返回 undefined。 */
     onPageShow(page: unknown, extra?: PageExtra): PageDisplayEvent | undefined {
         if (!isObjectLike(page)) {
@@ -69,17 +80,21 @@ export class Lifecycle {
         let reason: DisplayReason;
         let from: PageInfo | undefined;
 
-        if (!record) {
-            // 首次见到的页面实例：新来到页面。App 后台期间出现的新页面（如外部入口）不推测来源。
-            record = this.createRecord(page);
+        if (!record || record.state === 'loaded') {
+            // 首次显示的页面实例：新来到页面。未接 onLoad 时在此生成记录。
+            // App 后台期间出现的新页面（如外部入口）不推测来源。
+            if (!record) record = this.createRecord(page, 'loaded');
             reason = 'enter';
             from = this.appHidden ? undefined : previous;
+        } else if (record.state === 'unloaded') {
+            // 已卸载的页面实例再次显示，不符合生命周期顺序，不推测原因。
+            reason = 'unknown';
         } else if (!this.seenPids.has(record.pid)) {
-            // reset() 之前创建的页面实例在新会话中再次显示，无法可靠判断原因。
+            // reset() 之前显示过的页面实例在新会话中再次显示，无法可靠判断原因。
             reason = 'unknown';
         } else if (this.appHidden && previous?.pid === record.pid) {
             reason = 'resume';
-        } else if (!record.hidden) {
+        } else if (record.state === 'shown') {
             // 同一页面实例未经 onHide 再次 onShow，不推测原因。
             reason = 'unknown';
         } else {
@@ -88,7 +103,7 @@ export class Lifecycle {
         }
 
         if (extra !== undefined) record.extra = {...extra};
-        record.hidden = false;
+        this.setState(record, 'shown');
         this.seenPids.add(record.pid);
         this.appHidden = false;
 
@@ -118,7 +133,22 @@ export class Lifecycle {
         const record = this.records.get(page);
         if (!record) return;
         if (extra !== undefined) record.extra = {...extra};
-        record.hidden = true;
+        this.setState(record, 'hidden');
+    }
+
+    /** 页面 onUnload 接线：状态置为 unloaded。navigateBack / redirectTo 关闭页面时只触发 onUnload。 */
+    onPageUnload(page: unknown): void {
+        if (!isObjectLike(page)) {
+            this.warnInvalidPage('onPageUnload');
+            return;
+        }
+        const record = this.records.get(page);
+        if (record) record.state = 'unloaded';
+    }
+
+    /** 查询页面实例的生命周期状态；未接线或页面实例无效时返回 undefined。 */
+    getPageState(page: unknown): PageState | undefined {
+        return isObjectLike(page) ? this.records.get(page)?.state : undefined;
     }
 
     /**
@@ -163,15 +193,20 @@ export class Lifecycle {
         return this.history.map((event) => this.cloneEvent(event));
     }
 
-    private createRecord(page: object): PageRecord {
+    private createRecord(page: object, state: PageState): PageRecord {
         const route = (page as {route?: unknown}).route;
         const record: PageRecord = {
             pid: ++this.nextPid,
             ...(typeof route === 'string' && route.length > 0 ? {route} : {}),
-            hidden: false
+            state
         };
         this.records.set(page, record);
         return record;
+    }
+
+    /** unloaded 为终止状态，之后的 onShow / onHide 不再改变状态。 */
+    private setState(record: PageRecord, state: PageState): void {
+        if (record.state !== 'unloaded') record.state = state;
     }
 
     private warnInvalidPage(method: string): void {

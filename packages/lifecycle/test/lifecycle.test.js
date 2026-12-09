@@ -24,7 +24,7 @@ describe('Lifecycle', () => {
         expect(event.page.pid).not.toBe(event.from.pid);
     });
 
-    test('navigateBack 回到既有实例为 return，pid 保持不变（不需要 onUnload）', () => {
+    test('navigateBack 回到既有实例为 return，pid 保持不变（未接 onUnload 也不影响判断）', () => {
         const lifecycle = createLifecycle();
         const a = page('pages/a');
         const b = page('pages/b');
@@ -32,7 +32,7 @@ describe('Lifecycle', () => {
         const first = lifecycle.onPageShow(a);
         lifecycle.onPageHide(a);
         lifecycle.onPageShow(b);
-        // navigateBack：b 触发 onUnload（本库不接入），a 再次 onShow
+        // navigateBack：b 触发 onUnload（此处未接线，不影响判断），a 再次 onShow
         const back = lifecycle.onPageShow(a);
 
         expect(back.reason).toBe('return');
@@ -76,7 +76,7 @@ describe('Lifecycle', () => {
         const a = page('pages/a');
         const b = page('pages/b');
         lifecycle.onPageShow(a);
-        // redirectTo：a 触发 onUnload（本库不接入），b 新建并显示
+        // redirectTo：a 触发 onUnload（此处未接线，不影响判断），b 新建并显示
         const event = lifecycle.onPageShow(b);
 
         expect(event.reason).toBe('enter');
@@ -278,7 +278,137 @@ describe('Lifecycle', () => {
     });
 });
 
+describe('页面生命周期状态', () => {
+    test('未接线的页面实例状态为 undefined', () => {
+        const lifecycle = createLifecycle();
+        expect(lifecycle.getPageState(page('pages/a'))).toBeUndefined();
+        expect(lifecycle.getPageState(undefined)).toBeUndefined();
+    });
+
+    test('状态随 onLoad / onShow / onHide / onUnload 变化', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+
+        lifecycle.onPageLoad(a);
+        expect(lifecycle.getPageState(a)).toBe('loaded');
+        lifecycle.onPageShow(a);
+        expect(lifecycle.getPageState(a)).toBe('shown');
+        lifecycle.onPageHide(a);
+        expect(lifecycle.getPageState(a)).toBe('hidden');
+        lifecycle.onPageShow(a);
+        expect(lifecycle.getPageState(a)).toBe('shown');
+        lifecycle.onPageUnload(a);
+        expect(lifecycle.getPageState(a)).toBe('unloaded');
+    });
+
+    test('navigateBack / redirectTo 关闭的页面只触发 onUnload，状态为 unloaded', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const b = page('pages/b');
+        lifecycle.onPageLoad(a);
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageLoad(b);
+        lifecycle.onPageShow(b);
+        lifecycle.onPageUnload(b);
+        const back = lifecycle.onPageShow(a);
+
+        expect(lifecycle.getPageState(b)).toBe('unloaded');
+        expect(lifecycle.getPageState(a)).toBe('shown');
+        expect(back.reason).toBe('return');
+        expect(back.from.route).toBe('pages/b');
+    });
+
+    test('onLoad 后首次 onShow 为 enter，pid 在 onLoad 时生成', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const b = page('pages/b');
+        lifecycle.onPageLoad(a, {name: 'a'});
+        const first = lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageLoad(b);
+        const event = lifecycle.onPageShow(b);
+
+        expect(first.reason).toBe('enter');
+        expect(first.page.extra).toEqual({name: 'a'});
+        expect(event.reason).toBe('enter');
+        expect(event.from.pid).toBe(first.page.pid);
+    });
+
+    test('reset 之前 onLoad、reset 之后首次显示的页面为 enter', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageLoad(a);
+        lifecycle.reset();
+        expect(lifecycle.onPageShow(a).reason).toBe('enter');
+    });
+
+    test('已卸载的页面实例再次显示时标记为 unknown，状态保持 unloaded', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageLoad(a);
+        lifecycle.onPageShow(a);
+        lifecycle.onPageUnload(a);
+        const event = lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+
+        expect(event.reason).toBe('unknown');
+        expect(lifecycle.getPageState(a)).toBe('unloaded');
+    });
+
+    test('重复 onLoad 不重新生成 pid、不改变状态，只更新 extra', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageLoad(a);
+        const first = lifecycle.onPageShow(a);
+        lifecycle.onPageLoad(a, {name: 'again'});
+
+        expect(lifecycle.getPageState(a)).toBe('shown');
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(page('pages/b'));
+        const back = lifecycle.onPageShow(a);
+        expect(back.page.pid).toBe(first.page.pid);
+        expect(back.page.extra).toEqual({name: 'again'});
+    });
+
+    test('未接 onLoad 时首次 onShow 仍为 enter，之后可查询状态', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        expect(lifecycle.onPageShow(a).reason).toBe('enter');
+        expect(lifecycle.getPageState(a)).toBe('shown');
+    });
+
+    test('未见过的页面实例触发 onUnload 时忽略', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageUnload(a);
+        expect(lifecycle.getPageState(a)).toBeUndefined();
+    });
+
+    test('onLoad / onUnload 接线的页面实例无效时忽略并警告', () => {
+        const warnings = [];
+        const lifecycle = createLifecycle({warn: (message) => warnings.push(message)});
+        lifecycle.onPageLoad(null);
+        lifecycle.onPageUnload('x');
+        expect(warnings).toHaveLength(2);
+    });
+});
+
 describe('@mini-dev/hook decoration', () => {
+    test('Page decoration 接入 onLoad / onUnload，并通过 getExtra 提取 extra', () => {
+        const lifecycle = createLifecycle();
+        const decoration = createPageLifecycleHook(lifecycle, {
+            getExtra: (instance) => ({name: instance.bizName})
+        });
+        const a = {route: 'pages/a', bizName: 'home'};
+
+        decoration.onLoad({}).before.call(a);
+        expect(lifecycle.getPageState(a)).toBe('loaded');
+        decoration.onShow({}).before.call(a);
+        expect(lifecycle.getCurrent().page.extra).toEqual({name: 'home'});
+        decoration.onUnload({}).before.call(a);
+        expect(lifecycle.getPageState(a)).toBe('unloaded');
+    });
     test('Page decoration 接入 onShow / onHide，并通过 getExtra 提取 extra', () => {
         const lifecycle = createLifecycle();
         const decoration = createPageLifecycleHook(lifecycle, {

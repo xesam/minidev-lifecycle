@@ -2,7 +2,7 @@ const manualLifecycle = require('../../lifecycle/manual');
 const {hookedLifecycle, HookedPage} = require('../../lifecycle/hooked');
 const {buildLifecycleView} = require('../../utils/view');
 
-// HookedPage 在 onShow / onHide 执行前接线 hookedLifecycle（extra 取自 lifecycleExtra）；
+// HookedPage 在 onLoad / onShow / onHide / onUnload 执行前接线 hookedLifecycle（extra 取自 lifecycleExtra）；
 // 方法体内为 manualLifecycle 的手动接线。
 HookedPage({
     data: {
@@ -15,6 +15,7 @@ HookedPage({
         const level = Number(query.level) || 1;
         // 在 onShow 之前设置，两种接线方式都会读取到该 extra。
         this.lifecycleExtra = {name: 'detail', title: `详情 ${level}`};
+        manualLifecycle.onPageLoad(this, this.lifecycleExtra);
         this.setData({level});
         wx.setNavigationBarTitle({title: `详情 ${level}`});
     },
@@ -24,6 +25,9 @@ HookedPage({
     },
     onHide() {
         manualLifecycle.onPageHide(this);
+    },
+    onUnload() {
+        manualLifecycle.onPageUnload(this);
     },
     openNext() {
         wx.navigateTo({url: `/pages/detail/index?level=${this.data.level + 1}`});

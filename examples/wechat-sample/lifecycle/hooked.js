@@ -2,7 +2,7 @@ const {create} = require('@mini-dev/hook');
 const {createLifecycle, createAppLifecycleHook, createPageLifecycleHook} = require('@mini-dev/lifecycle');
 const options = require('./options');
 
-/** Hook 接线实例：由 @mini-dev/hook 在 App / 页面的 onShow / onHide 执行前自动接线。 */
+/** Hook 接线实例：由 @mini-dev/hook 在 App 的 onShow / onHide 与页面的 onLoad / onShow / onHide / onUnload 执行前自动接线。 */
 const hookedLifecycle = createLifecycle(options);
 
 /**

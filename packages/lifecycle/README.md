@@ -1,6 +1,6 @@
 # @mini-dev/lifecycle
 
-小程序页面生命周期上下文增强：识别页面显示原因（新来到页面、回到页面、应用恢复），并维护有界的历史访问事件。
+小程序页面生命周期上下文增强：识别页面显示原因（新来到页面、回到页面、应用恢复），查询页面实例的生命周期状态，并维护有界的历史访问事件。
 
 ## 1. 背景
 
@@ -46,6 +46,9 @@ App({
 const lifecycle = require('../../lifecycle');
 
 Page({
+    onLoad() {
+        lifecycle.onPageLoad(this);
+    },
     onShow() {
         const event = lifecycle.onPageShow(this, {name: 'home'});
         if (event && event.reason === 'enter') {
@@ -54,8 +57,14 @@ Page({
     },
     onHide() {
         lifecycle.onPageHide(this);
+    },
+    onUnload() {
+        lifecycle.onPageUnload(this);
     }
 });
+
+// 任意时刻查询页面实例的生命周期状态：'loaded' | 'shown' | 'hidden' | 'unloaded'
+lifecycle.getPageState(page);
 ```
 
 ### 3.2 通过 @mini-dev/hook 装配
@@ -98,9 +107,11 @@ wx.reLaunch({url: '/pages/home/index'});
 
 ```mermaid
 flowchart TD
-    S[页面 onShow] --> A{首次见到<br/>该页面实例?}
+    S[页面 onShow] --> A{该页面实例<br/>首次显示?}
     A -- 是 --> E[enter]
-    A -- 否 --> D{该实例在本会话<br/>显示过?}
+    A -- 否 --> X{已卸载?}
+    X -- 是 --> U
+    X -- 否 --> D{该实例在本会话<br/>显示过?}
     D -- 否，reset 之前的实例 --> U[unknown]
     D -- 是 --> B{App 进入过后台<br/>且仍是同一页面?}
     B -- 是 --> R[resume]
@@ -119,7 +130,18 @@ flowchart TD
 
 库不持有页面对象，也不在页面对象上写入属性。
 
-### 4.3 历史访问事件与会话
+### 4.3 页面生命周期状态
+
+| 状态 | 含义 |
+|---|---|
+| `loaded` | 已触发 `onLoad`，尚未显示 |
+| `shown` | 最近一次为 `onShow` |
+| `hidden` | 最近一次为 `onHide`（含 App 进入后台） |
+| `unloaded` | 已触发 `onUnload`，之后不再变化 |
+
+`navigateBack` / `redirectTo` 关闭页面时只触发 `onUnload`，状态会从 `shown` 直接变为 `unloaded`。状态与会话无关，`reset()` 不改变状态。未接入 `onLoad` 时，页面在首次 `onShow` 后才能查询到状态；未接入 `onUnload` 时，已关闭的页面停留在之前的状态。
+
+### 4.4 历史访问事件与会话
 
 - 历史只记录 `enter` 与 `return`，按时间顺序排列。当前事件单独提供，不计入上限 `maxHistory`；超过上限时移除最早的事件，`maxHistory: 0` 时不保留历史。
 - 历史描述实际访问，不等同于当前页面栈：被 `redirectTo` 替换的页面，其事件仍保留在历史中。
@@ -130,15 +152,18 @@ flowchart TD
 | API | 说明 |
 |---|---|
 | `createLifecycle(options?)` | 创建 `Lifecycle` 实例。`options`：`maxHistory`（默认 20）、`now`、`warn` |
+| `onPageLoad(page, extra?)` | 页面 `onLoad` 接线，生成页面实例记录 |
 | `onPageShow(page, extra?)` | 页面 `onShow` 接线，返回本次页面显示事件；`page` 不是对象时打印警告并返回 `undefined` |
 | `onPageHide(page, extra?)` | 页面 `onHide` 接线 |
+| `onPageUnload(page)` | 页面 `onUnload` 接线 |
+| `getPageState(page)` | 页面实例的生命周期状态；未接线时返回 `undefined` |
 | `onAppShow()` | App `onShow` 接线（当前不参与判断，见下方说明） |
 | `onAppHide()` | App `onHide` 接线 |
 | `reset()` | 开启新会话，清空历史与当前事件 |
 | `getCurrent()` | 当前页面显示事件 |
 | `getHistory()` | 历史访问事件列表 |
 | `snapshot()` | `{sessionId, current, history}` |
-| `createPageLifecycleHook(lifecycle, {getExtra?})` | 返回 Page decoration，接入页面 `onShow` / `onHide` |
+| `createPageLifecycleHook(lifecycle, {getExtra?})` | 返回 Page decoration，接入页面 `onLoad` / `onShow` / `onHide` / `onUnload` |
 | `createAppLifecycleHook(lifecycle)` | 返回 App decoration，接入 App `onShow` / `onHide` |
 
 页面显示事件结构：
@@ -155,7 +180,7 @@ interface PageDisplayEvent {
 
 读取方法返回的都是副本，修改返回值不影响库内记录。
 
-App 与页面均接入 `onShow` / `onHide`，接口保持对称。应用恢复的判断依据是 `onAppHide()`：它与页面 `onShow` 之间隔着整个后台期，不受各平台 App `onShow` 与页面 `onShow` 先后顺序的影响；`onAppShow()` 当前不执行任何操作，保留接线以便后续扩展。
+App 接入 `onShow` / `onHide`，页面另接入 `onLoad` / `onUnload` 以跟踪生命周期状态。应用恢复的判断依据是 `onAppHide()`：它与页面 `onShow` 之间隔着整个后台期，不受各平台 App `onShow` 与页面 `onShow` 先后顺序的影响；`onAppShow()` 当前不执行任何操作，保留接线以便后续扩展。
 
 ## 6. 已知边界
 

@@ -14,7 +14,7 @@
 
 | 实例 | 文件 | 接线方式 |
 |---|---|---|
-| `manualLifecycle` | `lifecycle/manual.js` | App 与页面在 `onShow` / `onHide` 中显式调用 `onAppShow` / `onAppHide` / `onPageShow` / `onPageHide` |
+| `manualLifecycle` | `lifecycle/manual.js` | App 在 `onShow` / `onHide` 中显式调用 `onAppShow` / `onAppHide`；页面在 `onLoad` / `onShow` / `onHide` / `onUnload` 中显式调用 `onPageLoad` / `onPageShow` / `onPageHide` / `onPageUnload` |
 | `hookedLifecycle` | `lifecycle/hooked.js` | 通过 `@mini-dev/hook` 的 `create(App)` / `create(Page)` 创建 `HookedApp` / `HookedPage`，并装配 `createAppLifecycleHook` / `createPageLifecycleHook` |
 
 `HookedApp` / `HookedPage` 是包装构造器，不调用 `mount` 覆盖全局 `App` / `Page`；只有用它们注册的 App 与页面会被 Hook 接线。示例中 `app.js` 与各页面都使用包装构造器注册，同时在方法体内保留手动接线，因此两个实例观察到的是同一组生命周期。

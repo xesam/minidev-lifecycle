@@ -3,7 +3,7 @@ const {hookedLifecycle, HookedPage} = require('../../lifecycle/hooked');
 const {maxHistory} = require('../../lifecycle/options');
 const {buildLifecycleView} = require('../../utils/view');
 
-// HookedPage 在 onShow / onHide 执行前接线 hookedLifecycle（extra 取自 lifecycleExtra）；
+// HookedPage 在 onLoad / onShow / onHide / onUnload 执行前接线 hookedLifecycle（extra 取自 lifecycleExtra）；
 // 方法体内为 manualLifecycle 的手动接线。
 HookedPage({
     lifecycleExtra: {name: 'home', title: '首页'},
@@ -13,12 +13,18 @@ HookedPage({
         manual: null,
         hooked: null
     },
+    onLoad() {
+        manualLifecycle.onPageLoad(this, this.lifecycleExtra);
+    },
     onShow() {
         manualLifecycle.onPageShow(this, this.lifecycleExtra);
         this.refresh();
     },
     onHide() {
         manualLifecycle.onPageHide(this);
+    },
+    onUnload() {
+        manualLifecycle.onPageUnload(this);
     },
     refresh() {
         this.setData(buildLifecycleView(manualLifecycle, hookedLifecycle));
