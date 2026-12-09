@@ -1,3 +1,12 @@
+const {getTrackedPages} = require('./page-tracker');
+
+const STATES = {
+    loaded: '已加载',
+    shown: '显示中',
+    hidden: '已隐藏',
+    unloaded: '已卸载'
+};
+
 const REASONS = {
     enter: {text: '新来到', desc: '页面实例首次显示'},
     return: {text: '回到', desc: '从其他页面返回'},
@@ -53,14 +62,36 @@ function toInstanceView(snapshot) {
     };
 }
 
-/** 读取两个实例的快照，转换为页面展示数据，并判断两者记录是否一致。 */
+function toStateView(state) {
+    return {state: state || 'none', text: state ? STATES[state] : '未接线'};
+}
+
+/** 逐个查询示例记录的页面实例在两个实例中的生命周期状态，最近加载的排在最前。 */
+function buildPageStates(manualLifecycle, hookedLifecycle) {
+    return getTrackedPages().reverse().map(({page, serial}) => {
+        const manualState = manualLifecycle.getPageState(page);
+        const hookedState = hookedLifecycle.getPageState(page);
+        return {
+            serial,
+            label: pageLabel({route: page.route, extra: page.lifecycleExtra}),
+            manual: toStateView(manualState),
+            hooked: toStateView(hookedState),
+            same: manualState === hookedState
+        };
+    });
+}
+
+/** 读取两个实例的快照与页面状态，转换为页面展示数据，并判断两者记录是否一致。 */
 function buildLifecycleView(manualLifecycle, hookedLifecycle) {
     const manual = manualLifecycle.snapshot();
     const hooked = hookedLifecycle.snapshot();
+    const pageStates = buildPageStates(manualLifecycle, hookedLifecycle);
     return {
         manual: toInstanceView(manual),
         hooked: toInstanceView(hooked),
+        pageStates,
         consistent: snapshotFingerprint(manual) === snapshotFingerprint(hooked)
+            && pageStates.every((row) => row.same)
     };
 }
 

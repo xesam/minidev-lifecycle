@@ -1,0 +1,19 @@
+<view class="card">
+    <view class="state-head">
+        <text class="state-page">页面实例</text>
+        <text class="state-col">手动接线</text>
+        <text class="state-col">Hook 接线</text>
+    </view>
+    <view wx:if="{{rows.length}}">
+        <view class="state-row" wx:for="{{rows}}" wx:key="serial">
+            <view class="state-page">
+                <text>{{item.label}}</text>
+                <text class="pid">第 {{item.serial}} 个</text>
+            </view>
+            <view class="state-col"><text class="chip chip-{{item.manual.state}}">{{item.manual.text}}</text></view>
+            <view class="state-col"><text class="chip chip-{{item.hooked.state}}">{{item.hooked.text}}</text></view>
+        </view>
+    </view>
+    <view wx:else class="empty">暂无页面实例</view>
+    <view class="state-note">列出最近加载的页面实例（最新在前），在当前页面 onShow 时刷新。被 navigateBack / redirectTo 关闭的页面只触发 onUnload，状态从「显示中」直接变为「已卸载」。</view>
+</view>

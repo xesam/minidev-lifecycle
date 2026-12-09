@@ -65,6 +65,13 @@ page {
 .chip-resume { color: var(--color-resume); background: var(--color-resume-bg); }
 .chip-unknown { color: var(--color-unknown); background: var(--color-unknown-bg); }
 
+/* 页面生命周期状态标签 */
+.chip-loaded { color: var(--color-enter); background: var(--color-enter-bg); }
+.chip-shown { color: var(--color-return); background: var(--color-return-bg); }
+.chip-hidden { color: var(--color-resume); background: var(--color-resume-bg); }
+.chip-unloaded,
+.chip-none { color: var(--color-unknown); background: var(--color-unknown-bg); }
+
 .pid {
     margin-left: 8rpx;
     font-size: 22rpx;

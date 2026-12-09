@@ -18,6 +18,9 @@
     </view>
     <view class="footnote">历史访问只记录「新来到」与「回到」，每个实例最多保留 {{maxHistory}} 条，最新的在最上方。</view>
 
+    <view class="section-title">页面实例状态</view>
+    <page-states rows="{{pageStates}}" />
+
     <view class="section-title">试一试</view>
     <view class="card">
         <view class="action" hover-class="action-hover" bindtap="openDetail">

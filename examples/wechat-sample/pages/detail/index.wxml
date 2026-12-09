@@ -14,6 +14,9 @@
         <view class="card-col"><event-card title="Hook 接线" desc="create(Page).use(...)" event="{{hooked.current}}" /></view>
     </view>
 
+    <view class="section-title">页面实例状态</view>
+    <page-states rows="{{pageStates}}" />
+
     <view class="section-title">试一试</view>
     <view class="card">
         <view class="action" hover-class="action-hover" bindtap="openNext">

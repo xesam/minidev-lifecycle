@@ -1,6 +1,7 @@
 {
     "navigationBarTitleText": "首页",
     "usingComponents": {
-        "event-card": "/components/event-card/index"
+        "event-card": "/components/event-card/index",
+        "page-states": "/components/page-states/index"
     }
 }

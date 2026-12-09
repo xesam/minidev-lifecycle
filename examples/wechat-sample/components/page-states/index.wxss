@@ -1,0 +1,41 @@
+:host {
+    display: block;
+}
+
+.state-head,
+.state-row {
+    display: flex;
+    align-items: center;
+}
+
+.state-head {
+    padding-bottom: 12rpx;
+    font-size: 22rpx;
+    color: var(--color-text-3);
+}
+
+.state-row {
+    padding: 16rpx 0;
+    border-top: 1rpx solid var(--color-border);
+}
+
+.state-page {
+    flex: 1;
+    min-width: 0;
+    font-size: 26rpx;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.state-col {
+    flex: none;
+    width: 160rpx;
+    text-align: center;
+}
+
+.state-note {
+    margin-top: 16rpx;
+    font-size: 22rpx;
+    color: var(--color-text-3);
+}
