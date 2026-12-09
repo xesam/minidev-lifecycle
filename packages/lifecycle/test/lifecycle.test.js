@@ -455,6 +455,51 @@ describe('页面 ID', () => {
         expect(lifecycle.getPageState(a)).toBeUndefined();
     });
 
+    test('页面 ID 为空字符串、NaN、Infinity 时视为无效，忽略接线并警告', () => {
+        [
+            '',
+            NaN,
+            Infinity,
+            -Infinity
+        ].forEach((id) => {
+            const warnings = [];
+            const lifecycle = createLifecycle({
+                getPageId: (instance) => instance.customId,
+                warn: (message) => warnings.push(message)
+            });
+            const a = {route: 'pages/a', customId: id};
+
+            expect(lifecycle.onPageShow(a)).toBeUndefined();
+            expect(warnings).toHaveLength(1);
+            expect(lifecycle.getPageState(a)).toBeUndefined();
+        });
+    });
+
+    test('defaultGetPageId 跳过无效的 getPageId() 结果，回退到 $id', () => {
+        expect(defaultGetPageId({getPageId: () => '', $id: 7})).toBe(7);
+        expect(defaultGetPageId({getPageId: () => NaN, $id: 7})).toBe(7);
+        expect(defaultGetPageId({getPageId: () => '', $id: ''})).toBeUndefined();
+    });
+
+    test('内部以 string 作为键：1 与 \'1\' 视为同一页面实例，事件中的 pid 为首次接线时的原始值', () => {
+        const lifecycle = createLifecycle({getPageId: (instance) => instance.customId});
+        const a = {route: 'pages/a', customId: 1};
+        const b = {route: 'pages/b', customId: 2};
+        const aAsString = {route: 'pages/a', customId: '1'};
+
+        expect(lifecycle.onPageShow(a).page.pid).toBe(1);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        const back = lifecycle.onPageShow(aAsString);
+
+        expect(back.reason).toBe('return');
+        expect(back.page.pid).toBe(1);
+        expect(lifecycle.getPageState(a)).toBe('shown');
+
+        lifecycle.onPageUnload(aAsString);
+        expect(lifecycle.getPageState(a)).toBe('unloaded');
+    });
+
     test('只保留最近 50 个已卸载页面的状态', () => {
         const lifecycle = createLifecycle();
         const pages = Array.from({length: 51}, (_, i) => page(`pages/p${i}`));

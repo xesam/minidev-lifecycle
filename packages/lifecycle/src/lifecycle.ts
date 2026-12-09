@@ -38,8 +38,14 @@ function isObjectLike(value: unknown): value is object {
     return (typeof value === 'object' || typeof value === 'function') && value !== null;
 }
 
+/** 页面 ID 必须是非空字符串或有限数字。 */
 function isPageId(value: unknown): value is PageId {
-    return typeof value === 'string' || typeof value === 'number';
+    return typeof value === 'string' ? value.length > 0 : typeof value === 'number' && Number.isFinite(value);
+}
+
+/** 内部统一使用 string 作为 Map / Set 的键，避免 1 与 '1' 被当成不同页面。 */
+function toKey(pid: PageId): string {
+    return String(pid);
 }
 
 function readRoute(page: object): string | undefined {
@@ -63,9 +69,9 @@ export class Lifecycle {
     private readonly now: () => number;
     private readonly warn: (message: string) => void;
     /** 存活页面记录；Map 按插入顺序迭代，超出上限时淘汰最早的记录。 */
-    private readonly records = new Map<PageId, PageRecord>();
-    /** 最近卸载的 pid，按卸载顺序保存。 */
-    private readonly unloaded = new Set<PageId>();
+    private readonly records = new Map<string, PageRecord>();
+    /** 最近卸载的 pid（string 表示），按卸载顺序保存。 */
+    private readonly unloaded = new Set<string>();
     private sequence = 0;
     private sessionId = 1;
     private history: PageDisplayEvent[] = [];
@@ -89,8 +95,8 @@ export class Lifecycle {
     /** 页面 onLoad 接线：生成页面实例记录，状态为 loaded；重复调用只更新 extra。 */
     onPageLoad(page: unknown, extra?: PageExtra): void {
         const pid = this.resolvePid(page, 'onPageLoad');
-        if (pid === undefined || this.unloaded.has(pid)) return;
-        const record = this.records.get(pid) || this.createRecord(pid, page as object);
+        if (pid === undefined || this.unloaded.has(toKey(pid))) return;
+        const record = this.records.get(toKey(pid)) || this.createRecord(pid, page as object);
         if (extra !== undefined) record.extra = {...extra};
     }
 
@@ -100,12 +106,12 @@ export class Lifecycle {
         if (pid === undefined) return undefined;
 
         const previous = this.current?.page;
-        let record = this.records.get(pid);
+        let record = this.records.get(toKey(pid));
         let info: PageInfo;
         let reason: DisplayReason;
         let from: PageInfo | undefined;
 
-        if (this.unloaded.has(pid)) {
+        if (this.unloaded.has(toKey(pid))) {
             // 已卸载的页面实例再次显示，不符合生命周期顺序，不推测原因，也不恢复记录。
             reason = 'unknown';
             const route = readRoute(page as object);
@@ -156,7 +162,7 @@ export class Lifecycle {
     onPageHide(page: unknown, extra?: PageExtra): void {
         const pid = this.resolvePid(page, 'onPageHide');
         if (pid === undefined) return;
-        const record = this.records.get(pid);
+        const record = this.records.get(toKey(pid));
         if (!record) return;
         if (extra !== undefined) record.extra = {...extra};
         record.state = 'hidden';
@@ -165,10 +171,10 @@ export class Lifecycle {
     /** 页面 onUnload 接线：释放页面记录，pid 记入已卸载集合。navigateBack / redirectTo 关闭页面时只触发 onUnload。 */
     onPageUnload(page: unknown): void {
         const pid = this.resolvePid(page, 'onPageUnload');
-        if (pid === undefined || !this.records.delete(pid)) return;
-        this.unloaded.add(pid);
+        if (pid === undefined || !this.records.delete(toKey(pid))) return;
+        this.unloaded.add(toKey(pid));
         if (this.unloaded.size > MAX_UNLOADED) {
-            this.unloaded.delete(this.unloaded.values().next().value as PageId);
+            this.unloaded.delete(this.unloaded.values().next().value as string);
         }
     }
 
@@ -177,8 +183,8 @@ export class Lifecycle {
         if (!isObjectLike(page)) return undefined;
         const pid = this.getPageId(page);
         if (!isPageId(pid)) return undefined;
-        if (this.unloaded.has(pid)) return 'unloaded';
-        return this.records.get(pid)?.state;
+        if (this.unloaded.has(toKey(pid))) return 'unloaded';
+        return this.records.get(toKey(pid))?.state;
     }
 
     /**
@@ -239,9 +245,9 @@ export class Lifecycle {
     private createRecord(pid: PageId, page: object): PageRecord {
         const route = readRoute(page);
         const record: PageRecord = {pid, ...(route !== undefined ? {route} : {}), state: 'loaded'};
-        this.records.set(pid, record);
+        this.records.set(toKey(pid), record);
         if (this.records.size > MAX_ALIVE) {
-            const oldest = this.records.keys().next().value as PageId;
+            const oldest = this.records.keys().next().value as string;
             this.records.delete(oldest);
             this.warn(`[@mini-dev/lifecycle] 存活页面记录超过 ${MAX_ALIVE} 条，已淘汰最早的记录，请检查页面是否接入 onUnload。`);
         }
