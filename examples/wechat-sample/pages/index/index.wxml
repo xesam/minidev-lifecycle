@@ -1,0 +1,7 @@
+<view class="page">
+    <view>当前显示：{{current.reason || '暂无'}}</view>
+    <view>当前页面：{{current.page.route || 'pages/index/index'}}</view>
+    <view>历史访问：{{historyText}}</view>
+    <button bindtap="openDetail">打开详情页</button>
+    <button bindtap="relaunch">重新开始会话（reLaunch）</button>
+</view>

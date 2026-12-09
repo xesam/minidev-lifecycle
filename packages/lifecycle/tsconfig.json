@@ -1,0 +1,12 @@
+{
+    "compilerOptions": {
+        "target": "ES2015",
+        "module": "commonjs",
+        "strict": true,
+        "declaration": true,
+        "skipLibCheck": true,
+        "types": [],
+        "lib": ["ES2015"]
+    },
+    "include": ["src/**/*.ts"]
+}

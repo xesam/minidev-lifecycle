@@ -1,0 +1,12 @@
+{
+    "name": "minidev-lifecycle",
+    "private": true,
+    "scripts": {
+        "build": "pnpm --filter @mini-dev/lifecycle build",
+        "test": "pnpm --filter @mini-dev/lifecycle test",
+        "typecheck": "pnpm --filter @mini-dev/lifecycle typecheck"
+    },
+    "devDependencies": {
+        "typescript": "^5.4.0"
+    }
+}

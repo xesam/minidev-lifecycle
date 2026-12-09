@@ -1,0 +1,4 @@
+<view class="page">
+    <view>这是详情页。返回首页后，首页会记录“回到页面”。</view>
+    <button bindtap="goBack">返回</button>
+</view>

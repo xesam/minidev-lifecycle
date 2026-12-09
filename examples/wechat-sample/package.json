@@ -1,0 +1,9 @@
+{
+    "name": "lifecycle-wechat-sample",
+    "version": "1.0.0",
+    "private": true,
+    "dependencies": {
+        "@mini-dev/lifecycle": "file:../../packages/lifecycle",
+        "@mini-dev/hook": "^0.5.3"
+    }
+}

@@ -1,0 +1,8 @@
+{
+    "pages": ["pages/index/index", "pages/detail/index"],
+    "window": {
+        "navigationBarTitleText": "Lifecycle 示例"
+    },
+    "style": "v2",
+    "sitemapLocation": "sitemap.json"
+}
