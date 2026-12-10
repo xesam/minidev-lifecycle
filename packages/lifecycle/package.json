@@ -13,7 +13,6 @@
         "url": "https://github.com/xesam/minidev-lifecycle/issues"
     },
     "homepage": "https://github.com/xesam/minidev-lifecycle/tree/main/packages/lifecycle#readme",
-    "type": "commonjs",
     "main": "./dist/cjs/index.js",
     "module": "./dist/esm/index.js",
     "types": "./dist/cjs/index.d.ts",
