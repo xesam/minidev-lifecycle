@@ -100,7 +100,9 @@ describe('Lifecycle', () => {
 
         lifecycle.onPageShow(tab1);
         lifecycle.onPageHide(tab1);
-        expect(lifecycle.onPageShow(tab2).reason).toBe('enter');
+        const switchEvent = lifecycle.onPageShow(tab2);
+        expect(switchEvent.reason).toBe('enter');
+        expect(switchEvent.from.route).toBe('pages/tab1');
         lifecycle.onPageHide(tab2);
         const event = lifecycle.onPageShow(tab1);
         expect(event.reason).toBe('return');
@@ -110,13 +112,14 @@ describe('Lifecycle', () => {
     test('应用后台恢复为 resume，不追加历史，不带来源', () => {
         const lifecycle = createLifecycle();
         const a = page('pages/a');
-        const first = lifecycle.onPageShow(a);
+        const first = lifecycle.onPageShow(a, {name: 'feed'});
         lifecycle.onPageHide(a);
         lifecycle.onAppHide();
         const event = lifecycle.onPageShow(a);
 
         expect(event.reason).toBe('resume');
         expect(event.page.pid).toBe(first.page.pid);
+        expect(event.page.extra).toEqual({name: 'feed'});
         expect(event.from).toBeUndefined();
         expect(reasons(lifecycle)).toEqual(['pages/a:enter']);
     });
@@ -138,7 +141,9 @@ describe('Lifecycle', () => {
 
         lifecycle.onPageHide(a);
         lifecycle.onPageShow(b);
-        expect(lifecycle.getCurrent().reason).toBe('enter');
+        const current = lifecycle.getCurrent();
+        expect(current.reason).toBe('enter');
+        expect(current.from.route).toBe('pages/a');
     });
 
     test('App onHide 先于页面 onHide 触发时同样识别为 resume', () => {
@@ -159,6 +164,22 @@ describe('Lifecycle', () => {
         const event = lifecycle.onPageShow(page('pages/entry'));
 
         expect(event.reason).toBe('enter');
+        expect(event.from).toBeUndefined();
+        expect(reasons(lifecycle)).toEqual(['pages/a:enter', 'pages/entry:enter']);
+    });
+
+    test('App 后台标记未清除时，已见过的页面再次显示为 return 且不推测来源', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        const b = page('pages/b');
+        lifecycle.onPageShow(a);
+        lifecycle.onPageHide(a);
+        lifecycle.onPageShow(b);
+        lifecycle.onPageHide(b);
+        lifecycle.onAppHide();
+        const event = lifecycle.onPageShow(a);
+
+        expect(event.reason).toBe('return');
         expect(event.from).toBeUndefined();
     });
 
@@ -191,6 +212,19 @@ describe('Lifecycle', () => {
         expect(lifecycle.getHistory()[0].page.extra.name).toBe('feed');
     });
 
+    test('onPageShow / onPageHide 传入新 extra 时更新绑定值', () => {
+        const lifecycle = createLifecycle();
+        const a = page('pages/a');
+        lifecycle.onPageShow(a, {name: 'first'});
+        lifecycle.onPageHide(a, {name: 'hidden'});
+        const back = lifecycle.onPageShow(a);
+
+        expect(back.reason).toBe('return');
+        expect(back.page.extra).toEqual({name: 'hidden'});
+        const again = lifecycle.onPageShow(a, {name: 'updated'});
+        expect(again.page.extra).toEqual({name: 'updated'});
+    });
+
     test('事件中不包含页面对象', () => {
         const lifecycle = createLifecycle();
         const a = page('pages/a');
@@ -199,6 +233,7 @@ describe('Lifecycle', () => {
         expect(Object.values(event).includes(a)).toBe(false);
         expect(Object.values(event.page).includes(a)).toBe(false);
         expect(event.page).toEqual({pid: event.page.pid, route: 'pages/a'});
+        expect(Object.keys(a).sort()).toEqual(['getPageId', 'marker', 'route']);
     });
 
     test('reset 清空历史，reLaunch 目标为 enter 且无来源', () => {
@@ -211,7 +246,12 @@ describe('Lifecycle', () => {
         expect(event.reason).toBe('enter');
         expect(event.from).toBeUndefined();
         expect(reasons(lifecycle)).toEqual(['pages/home:enter']);
-        expect(lifecycle.snapshot().sessionId).toBe(2);
+        const snapshot = lifecycle.snapshot();
+        expect(snapshot.sessionId).toBe(2);
+        expect(snapshot.current).toEqual(event);
+        expect(snapshot.history).toEqual([event]);
+        snapshot.current.page.route = 'tampered';
+        expect(lifecycle.getCurrent().page.route).toBe('pages/home');
     });
 
     test('reset 之前的页面实例在新会话中再次显示时标记为 unknown', () => {
@@ -223,6 +263,7 @@ describe('Lifecycle', () => {
         const event = lifecycle.onPageShow(a);
 
         expect(event.reason).toBe('unknown');
+        expect(event.from).toBeUndefined();
         expect(lifecycle.getHistory()).toEqual([]);
     });
 
@@ -235,7 +276,7 @@ describe('Lifecycle', () => {
         expect(lifecycle.snapshot().sessionId).toBe(1);
     });
 
-    test('历史超过上限时移除最早事件，当前事件不计入上限', () => {
+    test('历史超过上限时移除最早事件，上限含当前事件', () => {
         const lifecycle = createLifecycle({maxHistory: 2});
         const [a, b, c] = [page('pages/a'), page('pages/b'), page('pages/c')];
         lifecycle.onPageShow(a);
@@ -278,8 +319,10 @@ describe('Lifecycle', () => {
 
     test('未见过的页面实例触发 onHide 时忽略', () => {
         const lifecycle = createLifecycle();
-        lifecycle.onPageHide(page('pages/a'));
+        const a = page('pages/a');
+        lifecycle.onPageHide(a);
         expect(lifecycle.getCurrent()).toBeUndefined();
+        expect(lifecycle.getPageState(a)).toBeUndefined();
     });
 
     test('createLifecycle 返回 Lifecycle 实例', () => {
@@ -328,7 +371,7 @@ describe('页面生命周期状态', () => {
         expect(back.from.route).toBe('pages/b');
     });
 
-    test('onLoad 后首次 onShow 为 enter，pid 在 onLoad 时生成', () => {
+    test('onLoad 后首次 onShow 为 enter，onLoad 绑定的 extra 进入事件', () => {
         const lifecycle = createLifecycle();
         const a = page('pages/a');
         const b = page('pages/b');
@@ -362,6 +405,7 @@ describe('页面生命周期状态', () => {
         lifecycle.onPageHide(a);
 
         expect(event.reason).toBe('unknown');
+        expect(event.from).toBeUndefined();
         expect(lifecycle.getPageState(a)).toBe('unloaded');
     });
 
@@ -529,12 +573,13 @@ describe('@mini-dev/hook decoration', () => {
     test('Page decoration 接入 onLoad / onUnload，并通过 getExtra 提取 extra', () => {
         const lifecycle = createLifecycle();
         const decoration = createPageLifecycleHook(lifecycle, {
-            getExtra: (instance) => ({name: instance.bizName})
+            getExtra: (instance) => (instance.bizName !== undefined ? {name: instance.bizName} : undefined)
         });
         const a = page('pages/a', {bizName: 'home'});
 
         decoration.onLoad({}).before.call(a);
         expect(lifecycle.getPageState(a)).toBe('loaded');
+        a.bizName = undefined;
         decoration.onShow({}).before.call(a);
         expect(lifecycle.getCurrent().page.extra).toEqual({name: 'home'});
         decoration.onUnload({}).before.call(a);
@@ -543,7 +588,7 @@ describe('@mini-dev/hook decoration', () => {
     test('Page decoration 接入 onShow / onHide，并通过 getExtra 提取 extra', () => {
         const lifecycle = createLifecycle();
         const decoration = createPageLifecycleHook(lifecycle, {
-            getExtra: (instance) => ({name: instance.bizName})
+            getExtra: (instance) => (instance.bizName !== undefined ? {name: instance.bizName} : undefined)
         });
         const a = page('pages/a', {bizName: 'home'});
         const b = page('pages/b', {bizName: 'detail'});
@@ -551,11 +596,14 @@ describe('@mini-dev/hook decoration', () => {
         decoration.onShow({}).before.call(a);
         decoration.onHide({}).before.call(a);
         decoration.onShow({}).before.call(b);
+        a.bizName = 'hidden';
+        decoration.onHide({}).before.call(a);
+        a.bizName = undefined;
         decoration.onShow({}).before.call(a);
 
         const current = lifecycle.getCurrent();
         expect(current.reason).toBe('return');
-        expect(current.page.extra).toEqual({name: 'home'});
+        expect(current.page.extra).toEqual({name: 'hidden'});
         expect(current.from.extra).toEqual({name: 'detail'});
     });
 
@@ -570,7 +618,11 @@ describe('@mini-dev/hook decoration', () => {
         appDecoration.onHide({}).before.call({});
         appDecoration.onShow({}).before.call({});
         pageDecoration.onShow({}).before.call(a);
-
         expect(lifecycle.getCurrent().reason).toBe('resume');
+
+        pageDecoration.onHide({}).before.call(a);
+        appDecoration.onShow({}).before.call({});
+        pageDecoration.onShow({}).before.call(a);
+        expect(lifecycle.getCurrent().reason).toBe('return');
     });
 });

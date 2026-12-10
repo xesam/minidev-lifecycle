@@ -81,10 +81,11 @@ lifecycle.getPageState(page);
 
 ### 3.2 通过 @mini-dev/hook 装配
 
-本库提供符合 `@mini-dev/hook` decoration 接口的接入函数，由宿主自行装配，本库不依赖 `@mini-dev/hook` 运行。装配需在 `App()` 调用之前执行；启用后不要再在页面和 App 中显式接线，否则同一次生命周期会被记录两次。
+本库提供符合 `@mini-dev/hook` decoration 接口的接入函数，由宿主自行装配，本库不依赖 `@mini-dev/hook` 运行。装配需在 `App()` 调用之前执行；启用后不要再在页面和 App 中显式接线，否则同一次生命周期会被重复处理，重复的 `onShow` 会产生 `unknown` 事件并覆盖当前事件。
 
 ```js
 const MiniHook = require('@mini-dev/hook');
+const lifecycle = require('./lifecycle');
 const {createPageLifecycleHook, createAppLifecycleHook} = require('@mini-dev/lifecycle');
 
 MiniHook._App.use(createAppLifecycleHook(lifecycle)).mount('App');
@@ -113,17 +114,17 @@ wx.reLaunch({url: '/pages/home/index'});
 | `enter` | 新来到页面：新的页面实例首次显示（`navigateTo`、`redirectTo`、`reLaunch`、首次切换到 Tab 页） | 是 |
 | `return` | 回到页面：已有页面实例再次显示（`navigateBack`、切换到已有 Tab 页） | 是 |
 | `resume` | 应用恢复：小程序从后台回到前台，当前页面再次显示 | 否 |
-| `unknown` | 无法可靠判断，不推测原因与来源（同一实例未经 `onHide` 重复显示；`reset()` 之前的实例在新会话中再次显示） | 否 |
+| `unknown` | 无法可靠判断，不推测原因与来源（同一实例未经 `onHide` 重复显示；`reset()` 之前的实例在新会话中再次显示；已卸载的实例再次显示） | 否 |
 
 判断过程：
 
 ```mermaid
 flowchart TD
-    S[页面 onShow] --> A{该页面实例<br/>首次显示?}
+    S[页面 onShow] --> X{已卸载?}
+    X -- 是 --> U[unknown]
+    X -- 否 --> A{该页面实例<br/>首次显示?}
     A -- 是 --> E[enter]
-    A -- 否 --> X{已卸载?}
-    X -- 是 --> U
-    X -- 否 --> D{该实例在本会话<br/>显示过?}
+    A -- 否 --> D{该实例在本会话<br/>显示过?}
     D -- 否，reset 之前的实例 --> U[unknown]
     D -- 是 --> B{App 进入过后台<br/>且仍是同一页面?}
     B -- 是 --> R[resume]
@@ -155,7 +156,7 @@ flowchart TD
 
 ### 4.4 历史访问事件与会话
 
-- 历史只记录 `enter` 与 `return`，按时间顺序排列。当前事件单独提供，不计入上限 `maxHistory`；超过上限时移除最早的事件，`maxHistory: 0` 时不保留历史。
+- 历史只记录 `enter` 与 `return`，按时间顺序排列。当前事件单独通过 `getCurrent()` 提供；历史上限 `maxHistory` 含当前事件在内，超出时移除最早的事件，当前事件不会因此丢失。`maxHistory: 0` 时不保留历史，当前事件仍可获取。
 - 历史描述实际访问，不等同于当前页面栈：被 `redirectTo` 替换的页面，其事件仍保留在历史中。
 - 冷启动自然开启新会话；调用 `reset()` 开启新会话并清空历史。
 
@@ -163,7 +164,7 @@ flowchart TD
 
 | API | 说明 |
 |---|---|
-| `createLifecycle(options?)` | 创建 `Lifecycle` 实例。`options`：`maxHistory`（默认 20）、`getPageId`（默认 `defaultGetPageId`）、`now`、`warn` |
+| `createLifecycle(options?)` | 创建 `Lifecycle` 实例。`options`：`maxHistory`（默认 20，必须为非负整数，否则抛出 `RangeError`）、`getPageId`（默认 `defaultGetPageId`）、`now`、`warn` |
 | `onPageLoad(page, extra?)` | 页面 `onLoad` 接线，生成页面实例记录 |
 | `onPageShow(page, extra?)` | 页面 `onShow` 接线，返回本次页面显示事件；`page` 不是对象时打印警告并返回 `undefined` |
 | `onPageHide(page, extra?)` | 页面 `onHide` 接线 |
@@ -191,7 +192,7 @@ interface PageDisplayEvent {
 }
 ```
 
-读取方法返回的都是副本，修改返回值不影响库内记录。
+读取方法返回的都是副本，浅层修改返回值不影响库内记录；`extra` 为浅拷贝，嵌套对象仍共享引用。
 
 App 接入 `onShow` / `onHide`，页面另接入 `onLoad` / `onUnload` 以跟踪生命周期状态。应用恢复的判断依据是 `onAppHide()`：它与页面 `onShow` 之间隔着整个后台期，不受各平台 App `onShow` 与页面 `onShow` 先后顺序的影响；`onAppShow()` 当前不执行任何操作，保留接线以便后续扩展。
 

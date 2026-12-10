@@ -40,7 +40,7 @@ export interface LifecycleSnapshot {
 }
 
 export interface LifecycleOptions {
-    /** 当前事件之前最多保留的历史访问事件数，默认 20。 */
+    /** 最多保留的历史访问事件数（含当前事件），默认 20；必须为非负整数，否则抛出 RangeError。 */
     maxHistory?: number;
     /** 从页面实例读取页面 ID；返回 undefined 时视为无效页面实例。默认为 defaultGetPageId。 */
     getPageId?: (page: object) => PageId | undefined;
